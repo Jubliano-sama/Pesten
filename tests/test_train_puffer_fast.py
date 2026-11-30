@@ -98,3 +98,92 @@ def test_mismatched_critic_return_target_is_rejected():
 
     with pytest.raises(ValueError, match="does not match PPO gamma"):
         _validate_privileged_target_gamma({"target_gamma": 0.97}, DEFAULT_GAMMA)
+
+
+def test_privileged_discounted_return_targets_support_draw_outcomes():
+    from privileged_critic import discounted_return_targets
+
+    remaining = torch.tensor([[2, 1], [2, 1]])
+    won = torch.tensor([[False, False], [False, False]])
+    draw = torch.tensor([[False, False], [True, True]])
+    targets = discounted_return_targets(
+        remaining,
+        won,
+        gamma=1.0,
+        decision_reward=-0.01,
+        draw_reward=-0.75,
+        draw=draw,
+    )
+    assert torch.allclose(targets[0], torch.tensor([-1.02, -1.01]))
+    assert torch.allclose(targets[1], torch.tensor([-0.77, -0.76]))
+
+
+def test_length_bucketed_persistent_ppo_normalizes_advantages_globally(monkeypatch):
+    import temporal_training
+    from temporal_observation import (
+        OBSERVATION_SIZE,
+        PlayerPrivateObservation,
+    )
+    from temporal_puffer_agent import DecisionInput, TrajectoryStep
+    from temporal_puffer_v4 import NativePufferTemporalPolicy
+
+    policy = NativePufferTemporalPolicy(hidden_size=8, num_layers=1)
+    optimizer = torch.optim.SGD(policy.parameters(), lr=0.0)
+
+    def make_episode(length: int, won: bool):
+        steps = []
+        for _ in range(length):
+            decision = DecisionInput(
+                observation=PlayerPrivateObservation(
+                    tuple([0.0] * OBSERVATION_SIZE)
+                ),
+                public_events=(),
+                legal_actions=tuple([True] + [False] * 54),
+            )
+            steps.append(
+                TrajectoryStep(
+                    decision=decision,
+                    action=0,
+                    old_log_prob=0.0,
+                    value=0.0,
+                )
+            )
+        return (tuple(steps), won)
+
+    # Short winning episodes vs long losing episodes: per-bucket normalization
+    # would re-center both buckets to zero mean, erasing the win/loss signal.
+    episodes = [
+        make_episode(1, True),
+        make_episode(1, True),
+        make_episode(5, False),
+        make_episode(5, False),
+    ]
+    seen_batch_means = []
+    original_update = temporal_training._ppo_update_prepared
+
+    def spy_update(pol, batch, opt, **kwargs):
+        seen_batch_means.append(
+            (batch.samples, float(batch.advantages.mean()), kwargs["normalize_advantages"])
+        )
+        return original_update(pol, batch, opt, **kwargs)
+
+    monkeypatch.setattr(temporal_training, "_ppo_update_prepared", spy_update)
+    temporal_training.ppo_update_batched_epochs(
+        policy,
+        episodes,
+        optimizer,
+        update_epochs=1,
+        minibatch_trajectories=2,
+        seed=0,
+        target_kl=None,
+        gae_lambda=0.95,
+        normalize_advantages=True,
+        length_bucketed_minibatches=True,
+        persistent_prepared_batches=True,
+    )
+
+    by_samples = {samples: (mean, norm) for samples, mean, norm in seen_batch_means}
+    assert by_samples[2][1] is False
+    assert by_samples[10][1] is False
+    assert by_samples[2][0] > 0.5
+    assert by_samples[10][0] < -0.1

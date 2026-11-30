@@ -222,8 +222,12 @@ def warm_projected_critic(
         order = torch.randperm(len(observations), generator=generator)
         for start in range(0, len(order), minibatch_size):
             indices = order[start : start + minibatch_size]
-            values = ppo.critic(observations[indices]).squeeze(-1)
-            loss = torch.nn.functional.mse_loss(values, targets[indices])
+            values = ppo.critic(
+                observations[indices].to(ppo.device)
+            ).squeeze(-1)
+            loss = torch.nn.functional.mse_loss(
+                values, targets[indices].to(ppo.device)
+            )
             ppo.critic_optim.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(ppo.critic.parameters(), 1.0)
@@ -282,7 +286,7 @@ def collect_common_projected_batch(
             ppo,
             observations,
             chunk_size=diagnostic_chunk_size,
-        )
+        ).to(terminal_rewards.device)
         advantages, returns = compute_gae(
             terminal_rewards,
             old_values,
@@ -422,20 +426,20 @@ def train_common_batch_candidate(
                 legal,
             )
             entropy = distribution.entropy().mean()
-            values = ppo.critic(obs).squeeze(-1)
+            values = ppo.critic(obs.to(ppo.device)).squeeze(-1)
             critic_loss = torch.nn.functional.mse_loss(
                 values,
-                returns[indices],
+                returns[indices].to(ppo.device),
             )
             objective = (
                 surrogate
                 - config["kl_coefficient"] * behavior_kl
                 + config["entropy_coefficient"] * entropy
             )
-            loss = -objective + 0.8 * critic_loss
             ppo.actor_optim.zero_grad(set_to_none=True)
             ppo.critic_optim.zero_grad(set_to_none=True)
-            loss.backward()
+            (-objective).backward()
+            (0.8 * critic_loss).backward()
             torch.nn.utils.clip_grad_norm_(base_actor.parameters(), 0.5)
             torch.nn.utils.clip_grad_norm_(ppo.critic.parameters(), 1.0)
             ppo.actor_optim.step()

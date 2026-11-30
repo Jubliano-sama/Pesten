@@ -204,3 +204,60 @@ def test_seed_plan_rejects_retired_92m_boundary():
             shuffle_seed_count=1,
             recorded_seeds=[],
         )
+
+
+def test_ppo_update_preserves_batchnorm_eval_mode_matching_rollouts():
+    class BatchNormActor(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.fc1 = torch.nn.Linear(OBSERVATION_SIZE, 16)
+            self.bn = torch.nn.BatchNorm1d(16)
+            self.fc2 = torch.nn.Linear(16, 55)
+
+        def forward(self, observations):
+            return self.fc2(torch.relu(self.bn(self.fc1(observations))))
+
+    torch.manual_seed(17)
+    candidate = BatchNormActor()
+    # Populate non-default running stats so train() vs eval() diverges sharply.
+    candidate.train()
+    _ = candidate(torch.randn(32, OBSERVATION_SIZE) * 5.0 + 3.0)
+    candidate.eval()
+    champion = copy.deepcopy(candidate).eval()
+    running_mean_before = candidate.bn.running_mean.clone()
+
+    observations = torch.zeros((8, OBSERVATION_SIZE))
+    observations[:, 0] = torch.linspace(-2.0, 2.0, 8)
+    actions = torch.full((8,), PASS_ACTION, dtype=torch.long)
+    masks = build_action_masks(observations)
+    with torch.no_grad():
+        logits = candidate(observations)
+        log_probabilities = torch.log_softmax(
+            logits.masked_fill(~masks, torch.finfo(logits.dtype).min),
+            dim=-1,
+        )
+        behavior = log_probabilities.gather(1, actions[:, None]).squeeze(1)
+
+    optimizer = torch.optim.SGD(candidate.parameters(), lr=0.0)
+    metrics = ppo_best_response_update(
+        candidate,
+        champion,
+        observations,
+        actions,
+        behavior,
+        torch.linspace(-1.0, 1.0, 8),
+        optimizer=optimizer,
+        temperature=1.0,
+        clip=0.1,
+        entropy_coefficient=0.0,
+        champion_kl_coefficient=0.02,
+        epochs=1,
+        batch_size=4,
+        shuffle_seed=7,
+    )
+
+    assert metrics["epochs"][0]["mean_candidate_champion_kl"] == pytest.approx(
+        0.0, abs=1e-6
+    )
+    assert metrics["maximum_initial_ratio_error"] < 1e-6
+    assert torch.equal(candidate.bn.running_mean, running_mean_before)

@@ -286,6 +286,7 @@ def train_student_model(dataset, epochs=10, batch_size=256, learning_rate=1e-3):
         student.train()
         
         print(f"Epoch {ep+1}/{epochs} - Train Loss: {avg_loss:.4f} - Eval Loss: {avg_eval_loss:.4f}")
+    student.eval()
     print("Student training complete.")
     return student
 
@@ -310,7 +311,13 @@ class StudentAgent:
         obs = torch.zeros(121, dtype=torch.float)
         for c in self.mydeck.cards:
             obs[c.number] += 1
-            if c.compatible(self.game.current_sort, self.game.current_true_number):
+            if self.game.penalty_amount > 0:
+                is_playable = c.truenumber == self.game.current_true_number
+            else:
+                is_playable = c.compatible(
+                    self.game.current_sort, self.game.current_true_number
+                )
+            if is_playable:
                 obs[c.number + 50] += 1
         for i in range(5):
             obs[100 + i] = self.game.sorts_played[i]
@@ -344,7 +351,8 @@ class StudentAgent:
             obs = torch.tensor(obs, dtype=torch.float, device=self.device)
         obs = obs.to(self.device)
         obs_batched = obs.unsqueeze(0)
-        logits = self.model(obs_batched).squeeze(0)
+        with torch.no_grad():
+            logits = self.model(obs_batched).squeeze(0)
         mask = self.get_action_mask(obs)
         masked_logits = torch.where(mask.bool(), logits, torch.tensor(-1e15, device=self.device))
         scaled_logits = masked_logits / temperature
@@ -380,7 +388,9 @@ def evaluate_student_model(student_model, num_games=100):
     The student agent (wrapped in StudentAgent) plays against a Random agent.
     Reports win rate and average game length.
     """
-    from randomAgent import Agent as RandomAgent
+    from randomAgent import AgentRandom as RandomAgent
+
+    student_model.eval()
 
     wins = 0
     total_turns = 0

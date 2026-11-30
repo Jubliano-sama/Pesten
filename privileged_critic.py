@@ -467,6 +467,9 @@ def discounted_return_targets(
     won: torch.Tensor,
     *,
     gamma: float = DEFAULT_GAMMA,
+    decision_reward: float = -0.01,
+    draw_reward: float = -0.75,
+    draw: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Vectorize the exact terminal-plus-step return for stored trajectories."""
 
@@ -476,18 +479,24 @@ def discounted_return_targets(
     valid = remaining > 0
     safe_remaining = remaining.clamp_min(1)
     if gamma == 1.0:
-        step_cost = -0.01 * safe_remaining
+        step_cost = decision_reward * safe_remaining
     else:
         gamma_tensor = remaining.new_tensor(gamma)
-        step_cost = -0.01 * (
+        step_cost = decision_reward * (
             1.0 - torch.pow(gamma_tensor, safe_remaining)
         ) / (1.0 - gamma_tensor)
-    terminal_sign = torch.where(
+    terminal_value = torch.where(
         won.bool(),
         torch.ones_like(remaining),
         -torch.ones_like(remaining),
     )
-    terminal = terminal_sign * torch.pow(
+    if draw is not None:
+        terminal_value = torch.where(
+            draw.bool(),
+            remaining.new_full(remaining.shape, draw_reward),
+            terminal_value,
+        )
+    terminal = terminal_value * torch.pow(
         remaining.new_tensor(gamma), safe_remaining - 1.0
     )
     return torch.where(valid, step_cost + terminal, torch.zeros_like(remaining))
@@ -746,7 +755,7 @@ def replay_privileged_trace(
     return [
         episode_from_snapshots(
             snapshots[seat],
-            won=expected_winner == seat,
+            won=None if expected_winner < 0 else (expected_winner == seat),
             deal_seed=deal_seed,
             seat=seat,
             player_count=player_count,
@@ -839,7 +848,11 @@ def pack_episodes(
                 dtype=torch.uint8,
             ),
             "won": torch.tensor(
-                [bool(episode["won"]) for episode in episodes],
+                [episode["won"] is True for episode in episodes],
+                dtype=torch.bool,
+            ),
+            "draw": torch.tensor(
+                [episode["won"] is None for episode in episodes],
                 dtype=torch.bool,
             ),
             "actor_memory_size": int(

@@ -113,7 +113,8 @@ class SupervisedAgent:
         else:
             obs = obs.to(self.device)  # <<--- ensure obs is on the same device
         obs_batched = obs.unsqueeze(0)
-        logits = self.model(obs_batched).squeeze(0)
+        with torch.no_grad():
+            logits = self.model(obs_batched).squeeze(0)
         mask = self.get_action_mask(obs)
         masked_logits = torch.where(mask.bool(), logits, torch.tensor(-1e12, device=self.device))
         action_index = torch.argmax(masked_logits).item()
@@ -162,6 +163,7 @@ class SupervisedAgent2:
     def __init__(self, game_instance=None, device=None):
         self.device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.model = StudentNet().to(self.device)
+        self.model.eval()
         self.game = game_instance
         self.mydeck = deck.Deck([])
     
@@ -215,7 +217,8 @@ class SupervisedAgent2:
         else:
             obs = obs.to(self.device)  # <<--- ensure obs is on the same device
         obs_batched = obs.unsqueeze(0)
-        logits = self.model(obs_batched).squeeze(0)
+        with torch.no_grad():
+            logits = self.model(obs_batched).squeeze(0)
         mask = self.get_action_mask(obs)
         masked_logits = torch.where(mask.bool(), logits, torch.tensor(-1e12, device=self.device))
         action_index = torch.argmax(masked_logits).item()

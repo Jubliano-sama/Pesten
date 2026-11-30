@@ -62,7 +62,7 @@ def test_fast_trainer_defaults_to_nonlagged_compiled_path(monkeypatch):
 
     assert args.pipelined_rollouts is False
     assert args.compile_updates is None
-    assert args.update_epochs == 1
+    assert args.update_epochs == 4
     assert args.full_rollout_diagnostics is False
     assert args.freeze_residual_base is False
     assert args.rollout_precision == "auto"
@@ -169,27 +169,41 @@ def test_vector_worker_count_preserves_tree_parallelism():
     ) == 10
 
 
-def test_auto_rollout_precision_only_quantizes_large_models():
+def test_auto_rollout_precision_preserves_exact_float32_and_allows_explicit_opt_in():
     assert _resolve_rollout_precision("auto", 20_000) == "float32"
     assert (
         _resolve_rollout_precision(
             "auto", AUTO_INT8_ROLLOUT_PARAMETER_THRESHOLD
         )
-        == ROLLOUT_PRECISION_INT8_RECURRENT
+        == "float32"
     )
     assert _resolve_rollout_precision("float32", 5_000_000) == "float32"
     assert (
         _resolve_rollout_precision(
             "auto", 5_000_000, architecture="min_gru_residual"
         )
+        == "float32"
+    )
+    assert (
+        _resolve_rollout_precision(
+            ROLLOUT_PRECISION_INT8_RECURRENT, 5_000_000
+        )
+        == ROLLOUT_PRECISION_INT8_RECURRENT
+    )
+    assert (
+        _resolve_rollout_precision(
+            ROLLOUT_PRECISION_INT8_RESIDUAL_BASE,
+            5_000_000,
+            architecture="min_gru_residual",
+        )
         == ROLLOUT_PRECISION_INT8_RESIDUAL_BASE
     )
 
 
-def test_auto_rollout_event_limit_is_aggressive_only_for_residual_base():
+def test_auto_rollout_event_limit_preserves_full_history_by_default():
     assert _resolve_rollout_max_public_events(
         None, ROLLOUT_PRECISION_INT8_RESIDUAL_BASE
-    ) == 5
+    ) is None
     assert _resolve_rollout_max_public_events(
         None, ROLLOUT_PRECISION_INT8_RECURRENT
     ) is None
@@ -201,7 +215,7 @@ def test_auto_rollout_event_limit_is_aggressive_only_for_residual_base():
         _resolve_rollout_max_public_events(-1, "float32")
 
 
-def test_residual_training_scope_updates_only_top_adapter_layers_and_heads():
+def test_residual_training_scope_trains_all_by_default_and_restricts_when_requested():
     policy = MinGRUResidualTemporalPolicy(
         base_hidden_size=8,
         base_num_layers=1,
@@ -212,8 +226,15 @@ def test_residual_training_scope_updates_only_top_adapter_layers_and_heads():
     tokens = torch.randn(2, 3, input_width)
     with torch.no_grad():
         expected_logits, expected_values = policy.forward_native_sequence(tokens)
-    scope = _configure_trainable_policy(
+    default_scope = _configure_trainable_policy(
         policy, "min_gru_residual", None
+    )
+    assert default_scope["mode"] == "all"
+    assert default_scope["trainable_fraction"] == 1.0
+    assert all(parameter.requires_grad for parameter in policy.parameters())
+
+    scope = _configure_trainable_policy(
+        policy, "min_gru_residual", 2
     )
     with torch.no_grad():
         actual_logits, actual_values = policy.forward_native_sequence(tokens)

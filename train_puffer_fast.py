@@ -194,7 +194,8 @@ def _resolve_rollout_precision(
     parameter_count: int,
     architecture: str | None = None,
 ) -> str:
-    """Use int8 behavior inference automatically for genuinely large models."""
+    """Resolve behavior-policy rollout precision, defaulting to exact float32."""
+    del parameter_count, architecture
     if requested not in (
         "auto",
         "float32",
@@ -202,30 +203,22 @@ def _resolve_rollout_precision(
         "int8_residual_base",
     ):
         raise ValueError(f"unsupported rollout precision: {requested}")
-    if requested != "auto":
-        return requested
-    if (
-        parameter_count >= AUTO_INT8_ROLLOUT_PARAMETER_THRESHOLD
-        and architecture == "min_gru_residual"
-    ):
-        return "int8_residual_base"
-    return (
-        "int8_recurrent"
-        if parameter_count >= AUTO_INT8_ROLLOUT_PARAMETER_THRESHOLD
-        else "float32"
-    )
+    if requested == "auto":
+        return "float32"
+    return requested
 
 
 def _resolve_rollout_max_public_events(
     requested: int | None,
     rollout_precision: str,
 ) -> int | None:
-    """Bound behavior history for the throughput-first residual actor."""
+    """Preserve full public event history unless explicitly truncated."""
+    del rollout_precision
     if requested is not None:
         if requested < 0:
             raise ValueError("rollout max public events cannot be negative")
         return requested or None
-    return 5 if rollout_precision == "int8_residual_base" else None
+    return None
 
 
 def _configure_trainable_policy(
@@ -233,7 +226,7 @@ def _configure_trainable_policy(
     architecture: str,
     requested_adapter_layers: int | None,
 ) -> dict[str, float | int | str | None]:
-    """Restrict residual backprop while retaining the complete forward model."""
+    """Configure trainable parameters; train the full policy unless restricted."""
     total = sum(parameter.numel() for parameter in policy.parameters())
     if architecture != "min_gru_residual":
         if requested_adapter_layers not in (None, -1):
@@ -258,7 +251,7 @@ def _configure_trainable_policy(
         raise ValueError("residual policy does not expose adapter layers")
     layer_count = len(layers)
     selected = (
-        min(2, layer_count)
+        -1
         if requested_adapter_layers is None
         else requested_adapter_layers
     )
@@ -521,9 +514,8 @@ def parse_args() -> argparse.Namespace:
         ),
         default="auto",
         help=(
-            "behavior-policy precision; auto uses weight-only recurrent int8 "
-            "for large models and the preserved int8 base actor for large "
-            "MinGRU residual policies; learner precision is independent"
+            "behavior-policy precision; auto uses exact float32 to match the "
+            "learner; int8_recurrent/int8_residual_base are explicit opt-ins"
         ),
     )
     parser.add_argument(
@@ -540,8 +532,8 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=None,
         help=(
-            "maximum recent events consumed by the behavior actor; auto uses "
-            "five for int8_residual_base, while 0 restores full history"
+            "maximum recent events consumed by the behavior actor; default "
+            "(None or 0) preserves full history to match PPO updates"
         ),
     )
     parser.add_argument("--learning-rate", type=float, default=None)
@@ -556,7 +548,7 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help=(
             "number of final residual-adapter GRU layers to backpropagate; "
-            "auto uses two, 0 trains heads only, and -1 trains everything"
+            "default (-1 / unset) trains all parameters, 0 trains heads only"
         ),
     )
     parser.add_argument(
@@ -571,11 +563,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--update-epochs",
         type=int,
-        default=1,
-        help=(
-            "PPO replay passes per rollout; the throughput-biased default "
-            "trades some sample reuse for much shorter updates"
-        ),
+        default=4,
+        help="PPO replay passes per rollout (default: 4, gated by target KL)",
     )
     parser.add_argument("--minibatch-trajectories", type=int, default=128)
     parser.add_argument(
@@ -857,6 +846,16 @@ def main() -> None:
         args.freeze_residual_base,
         training_scope,
     )
+    if rollout_precision == "int8_residual_base":
+        base_branch = getattr(policy.puffer_policy, "base", None)
+        if base_branch is not None and not any(
+            parameter.requires_grad for parameter in base_branch.parameters()
+        ):
+            raise ValueError(
+                "int8_residual_base rollouts only run the base branch, which "
+                "is completely frozen; use --rollout-precision float32 or "
+                "int8_recurrent so rollouts reflect adapter updates"
+            )
     compile_updates = _resolve_compile_updates(
         args.compile_updates,
         pipelined_rollouts=pipelined_rollouts,

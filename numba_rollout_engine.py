@@ -44,12 +44,7 @@ def _rl_has_card_decisions_impl(
         rank = int(current_rank[game_index])
         under_penalty = int(penalty_amount[game_index]) > 0
         for number in range(50):
-            # Preserve the existing uint8-and-bool vector expression exactly:
-            # even duplicate counts have a zero low bit in this availability
-            # precheck, while observation masks still expose the card.
-            if (
-                int(hand_counts[game_index, player_index, number]) & 1
-            ) == 0:
+            if int(hand_counts[game_index, player_index, number]) <= 0:
                 continue
             number_rank = int(CARD_RANK[number])
             if (

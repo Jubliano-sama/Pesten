@@ -463,7 +463,9 @@ def ppo_best_response_update(
         int(shuffle_seed)
     )
     epoch_metrics = []
-    candidate.train()
+    # Keep candidate in eval() mode so BatchNorm layers use the same running
+    # statistics during PPO updates as during rollouts and ratio verification.
+    candidate.eval()
     for epoch in range(epochs):
         order = torch.randperm(
             len(observations),

@@ -123,7 +123,7 @@ def test_native_simple_action_batches_preserve_complete_game_state() -> None:
         assert actual_state[2:] == expected_state[2:]
 
 
-def test_native_rl_decision_precheck_preserves_duplicate_count_behavior() -> None:
+def test_native_rl_decision_precheck_handles_even_duplicate_card_counts() -> None:
     reference = _engine(native=False, games=1)
     native = _engine(native=True, games=1)
     for engine in (reference, native):
@@ -140,6 +140,7 @@ def test_native_rl_decision_precheck_preserves_duplicate_count_behavior() -> Non
         np.asarray([0], dtype=np.int64)
     )
 
+    assert expected.tolist() == [True]
     np.testing.assert_array_equal(actual, expected)
 
 

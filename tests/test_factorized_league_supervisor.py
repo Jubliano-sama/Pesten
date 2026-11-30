@@ -155,3 +155,38 @@ def test_plateau_confirmation_requires_both_powered_pools():
         rules,
         maximum_gain=0.03,
     )[0]
+
+
+def test_restore_campaign_stops_streak_at_failed_confirmation_reset(tmp_path):
+    initial = tmp_path / "initial.pt"
+    teacher = tmp_path / "teacher.pt"
+    mlp = tmp_path / "mlp.pt"
+    accepted = tmp_path / "accepted.pt"
+    for path in (initial, teacher, mlp, accepted):
+        path.touch()
+    manifest = {
+        "initial_checkpoint": str(initial),
+        "teacher": {"path": str(teacher)},
+        "mlp": {"path": str(mlp)},
+        "current_checkpoint": str(accepted),
+        "completed_phases": 600,
+        "initial_historical_pool": [{"path": str(teacher)}],
+        "rounds": [
+            {
+                "before": str(initial),
+                "status": "complete",
+                "plateau_signal": True,
+                "plateau_streak_reset": True,
+            },
+        ],
+    }
+
+    _, _, _, consecutive, window = _restore_campaign(
+        manifest,
+        current=initial,
+        teacher=teacher,
+        mlp=mlp,
+    )
+
+    assert consecutive == 0
+    assert window is None

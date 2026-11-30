@@ -423,7 +423,13 @@ def main() -> None:
             for index, row in enumerate(ranking, start=1)
         ]
         winner = ranking[0]
-        control = next(row for row in ranking if row["name"] == "control")
+        control = next(
+            (row for row in ranking if row["name"] == "control"),
+            ranking[1],
+        )
+        confirmation_reference = (
+            ranking[1] if winner["name"] == control["name"] else control
+        )
         manifest["status"] = "confirming"
         atomic_json(manifest, manifest_path)
 
@@ -431,7 +437,7 @@ def main() -> None:
         direct_path = confirmation_dir / "screen_winner_vs_control.json"
         direct_command = benchmark_command(
             args,
-            before=Path(control["checkpoint"]),
+            before=Path(confirmation_reference["checkpoint"]),
             after=Path(winner["checkpoint"]),
             output=direct_path,
             blocks=args.confirmation_blocks_per_stratum,
@@ -457,6 +463,7 @@ def main() -> None:
         manifest["confirmation"] = {
             "screen_winner": winner["name"],
             "control": control["name"],
+            "direct_reference": confirmation_reference["name"],
             "direct_command": direct_command,
             "direct_evidence": str(direct_path),
             "direct_weighted_result": direct["weighted_result"],

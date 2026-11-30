@@ -475,11 +475,35 @@ class BatchedPesten:
             for player_index in range(self.num_players):
                 for _ in range(7):
                     self._draw_card(game_index, player_index)
+            reserve_count = int(self.draw_counts[game_index])
+            reserve = self.draw_piles[game_index, :reserve_count]
+            if reserve_count > 0 and all(
+                int(CARD_RANK[card]) in INVALID_START_RANKS
+                for card in reserve
+            ):
+                # Match game.Game.reset(): if all undealt reserve cards are
+                # special, swap the first valid dealt card into the top of the
+                # reserve so opening-card selection always terminates.
+                swapped = False
+                for player_index in range(self.num_players):
+                    hand_size = int(self.hand_sizes[game_index, player_index])
+                    hand = self.hands[game_index, player_index]
+                    for slot in range(hand_size):
+                        candidate = int(hand[slot])
+                        if int(CARD_RANK[candidate]) not in INVALID_START_RANKS:
+                            special = int(reserve[reserve_count - 1])
+                            hand[slot] = special
+                            reserve[reserve_count - 1] = candidate
+                            counts = self.hand_counts[game_index, player_index]
+                            counts[candidate] -= 1
+                            counts[special] += 1
+                            swapped = True
+                            break
+                    if swapped:
+                        break
             start = self._take_draw_top(game_index)
             self._append_discard(game_index, start)
             while int(CARD_RANK[start]) in INVALID_START_RANKS:
-                if self.draw_counts[game_index] == 0:
-                    self._recycle_discard_into_draw(game_index)
                 if self.draw_counts[game_index] == 0:
                     self.game_over[game_index] = True
                     break
@@ -766,7 +790,7 @@ class BatchedPesten:
                 self.current_rank[card_games[penalty_rows]]
             ]
         result[card_rows] = np.any(
-            self.hand_counts[card_games, players] & playable,
+            (self.hand_counts[card_games, players] > 0) & playable,
             axis=1,
         )
         return result

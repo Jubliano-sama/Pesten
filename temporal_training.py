@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import math
 from pathlib import Path
@@ -1193,6 +1193,30 @@ def _ppo_update_prepared_epochs(
         )
         for episode_batch in episode_batches
     ]
+    batch_normalize_advantages = normalize_advantages
+    if (
+        normalize_advantages
+        and prepared
+        and all(batch.advantages is not None for batch in prepared)
+    ):
+        # Normalize GAE advantages globally across the rollout so length-bucketed
+        # minibatches do not re-center short wins and long/draw games separately.
+        all_advantages = torch.cat(
+            [batch.advantages.float() for batch in prepared]
+        )
+        if all_advantages.numel() > 1:
+            global_mean = all_advantages.mean()
+            global_std = all_advantages.std(unbiased=False) + 1e-8
+            prepared = [
+                replace(
+                    batch,
+                    advantages=(
+                        (batch.advantages.float() - global_mean) / global_std
+                    ).to(dtype=batch.advantages.dtype),
+                )
+                for batch in prepared
+            ]
+        batch_normalize_advantages = False
     preparation_seconds = time.perf_counter() - preparation_started
     resident_bytes = sum(
         tensor.numel() * tensor.element_size()
@@ -1222,7 +1246,7 @@ def _ppo_update_prepared_epochs(
                     clip_ratio=clip_ratio,
                     value_coefficient=value_coefficient,
                     entropy_coefficient=entropy_coefficient,
-                    normalize_advantages=normalize_advantages,
+                    normalize_advantages=batch_normalize_advantages,
                 )
             )
         use_full_diagnostic = (

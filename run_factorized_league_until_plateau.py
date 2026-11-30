@@ -376,7 +376,10 @@ def _restore_campaign(
     consecutive = 0
     plateau_window_start = None
     for row in reversed(complete_rows):
-        if not row.get("plateau_signal", False):
+        if (
+            not row.get("plateau_signal", False)
+            or row.get("plateau_streak_reset", False)
+        ):
             break
         consecutive += 1
         plateau_window_start = Path(row["before"]).resolve()
@@ -744,6 +747,13 @@ def main() -> None:
                 materiality=args.plateau_materiality,
                 history_noninferior=history_noninferior,
             )
+            if not candidate_accepted:
+                # A rolled-back round leaves current == previous; counting it
+                # toward a plateau streak would eventually compare a checkpoint
+                # against itself during confirmation.
+                signal = False
+                screen["passed"] = False
+                screen["suppressed_due_to_rollback"] = True
             row["plateau_screen"] = screen
             row["plateau_signal"] = signal
             if signal:
@@ -810,6 +820,8 @@ def main() -> None:
             if not plateau:
                 consecutive = 0
                 plateau_window_start = None
+                row["plateau_streak_reset"] = True
+                row["consecutive_plateau_signals"] = 0
             atomic_json(manifest, manifest_path)
     except BaseException as error:
         manifest["status"] = "failed"
