@@ -1,6 +1,8 @@
-import { cardData, paintCard, suits } from './cards.js';
-import { playSoundEffect } from './audio.js';
+import { cardData, paintCard, suits } from './cards.js?v=4';
+import { playSoundEffect } from './audio.js?v=4';
 import { forgetSeat, rememberSeat, resumeToken } from './room-session.js';
+import { nameError } from './ui.js?v=4';
+import { openTable } from './entry.js?v=4';
 
 const $ = id => document.getElementById(id);
 const code = $('room-code').textContent.trim().toUpperCase();
@@ -13,7 +15,7 @@ const winDialog = $('win-modal');
 const table = $('round-table');
 const viewControls = $('view-controls');
 const viewButtons = [...viewControls.querySelectorAll('button')];
-const suitButtons = [...suitDialog.querySelectorAll('button')];
+const suitButtons = [...suitDialog.querySelectorAll('[data-sort]')];
 const tableSeats = new Map();
 const drawBatches = new WeakMap();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -27,6 +29,8 @@ let playable = new Set();
 let pending = false;
 let finishingSuitDraw = false;
 let handVersion = '';
+let sorted = false;
+let leaving = false;
 let discardVersion;
 let lastTurn;
 let lastDirection;
@@ -51,6 +55,12 @@ function canAct() {
 }
 
 function showEntry(message, askName = false) {
+    document.body.classList.remove('in-game');
+    $('game-section').hidden = true;
+    $('lobby-section').hidden = true;
+    $('view-controls').hidden = true;
+    $('table-info').hidden = true;
+    $('entry-heading').textContent = askName ? 'Join the table' : 'Room ' + code;
     $('entry-status').textContent = message;
     $('room-entry').hidden = false;
     $('name-form').hidden = !askName;
@@ -60,7 +70,7 @@ function toast(message, type = '') {
     const item = document.createElement('div');
     item.className = `toast ${type}`;
     item.textContent = message;
-    $('toast-container').append(item);
+    $('toast-container').replaceChildren(item);
     setTimeout(() => item.remove(), 3600);
 }
 
@@ -69,6 +79,7 @@ function log(message) {
     entry.textContent = message;
     const list = $('log-content');
     list.prepend(entry);
+    $('latest-move').textContent = message;
     if (list.childElementCount > 40) list.lastElementChild.remove();
 }
 
@@ -115,7 +126,7 @@ async function selectView(view) {
     loading3d = true;
     button.disabled = true;
     try {
-        const { mountTable } = await import('./table3d.js?v=3');
+        const { mountTable } = await import('./table3d.js?v=4');
         if (preferredView !== '3d') return;
         table3d = mountTable($('table-scene'), {
             onLost() {
@@ -151,6 +162,27 @@ for (const button of viewButtons) {
     });
 }
 
+function icon(name) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const use = document.createElementNS(svg.namespaceURI, 'use');
+    use.setAttribute('href', '#i-' + name);
+    svg.classList.add('icon');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.append(use);
+    return svg;
+}
+
+function avatarFor(player) {
+    const avatar = document.createElement('span');
+    avatar.className = 'seat-avatar';
+    avatar.setAttribute('aria-hidden', 'true');
+    const hash = [...player.name].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 5, 0);
+    avatar.dataset.color = hash;
+    if (player.is_ai) avatar.append(icon('bot'));
+    else avatar.textContent = player.name.split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
+    return avatar;
+}
+
 function renderSeats(container) {
     const isPlaying = state.started;
     const active = isPlaying && !state.game_over ? current()?.id : null;
@@ -161,24 +193,31 @@ function renderSeats(container) {
         row.className = isActive ? 'seat is-turn' : 'seat';
         if (isActive) row.setAttribute('aria-current', 'true');
 
-        const avatar = document.createElement('span');
-        avatar.className = 'seat-avatar';
-        avatar.textContent = player.is_ai ? 'AI' : player.name.split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
-        avatar.setAttribute('aria-hidden', 'true');
+        const avatar = avatarFor(player);
 
         const label = document.createElement('div');
         label.className = 'seat-copy';
         const name = document.createElement('strong');
         name.className = 'seat-name';
-        name.textContent = player.name + (player.id === identity ? ' (you)' : '');
+        name.textContent = player.name;
+        if (player.id === identity) {
+            const tag = document.createElement('span');
+            tag.className = 'you-tag';
+            tag.textContent = 'You';
+            name.append(' ', tag);
+        }
         const status = document.createElement('span');
         status.className = 'seat-subtitle';
         status.textContent = [
-            player.is_ai ? 'Computer' : player.is_connected ? 'Player' : 'Disconnected',
+            player.is_ai ? 'Computer' : player.is_connected ? (isPlaying ? 'Player' : 'Ready') : 'Disconnected',
             player.is_observer ? 'Out' : isActive ? 'Playing' : player.id === next ? 'Up next' : '',
         ].filter(Boolean).join(' · ');
         label.append(name, status);
         row.append(avatar, label);
+        if (!isPlaying && player.is_connected) {
+            row.classList.add('is-ready');
+            row.append(icon('check'));
+        }
 
         if (isPlaying && !player.is_observer) {
             const tally = document.createElement('span');
@@ -208,7 +247,7 @@ function makeTableSeat(player, ownSeat) {
     const count = document.createElement('span');
     count.className = 'table-seat-count';
     count.setAttribute('role', 'img');
-    header.append(name, count);
+    header.append(avatarFor(player), name, count);
     const backs = document.createElement('div');
     backs.className = 'table-seat-cards';
     backs.setAttribute('aria-hidden', 'true');
@@ -233,6 +272,12 @@ function renderTableSeats() {
         const size = player.hand_size;
         visible.add(player.id);
         element.dataset.active = String(player.id === active);
+        element.classList.toggle('disconnected', !player.is_connected && !player.is_ai);
+        element.classList.toggle('went-out', player.is_observer);
+        element.setAttribute('aria-label', [ownSeat ? 'You' : player.name,
+            player.is_observer ? 'Out' : pluralCards(size),
+            !player.is_connected ? 'Disconnected' : player.id === active ? 'Playing' : '',
+        ].filter(Boolean).join(', '));
         if (element.dataset.cardCount !== String(size)) {
             element.dataset.cardCount = size;
             count.textContent = size;
@@ -241,11 +286,17 @@ function renderTableSeats() {
             if (missing < 0) {
                 backs.replaceChildren(...Array.from(backs.children).slice(0, size));
             }
+            backs.style.setProperty('--backs', Math.max(size, 1));
             for (let i = 0; i < missing; i++) {
                 const back = document.createElement('span');
                 back.className = 'seat-card-back';
                 backs.append(back);
             }
+            Array.from(backs.children).forEach((back, i) => {
+                const f = size > 1 ? i / (size - 1) * 2 - 1 : 0;
+                back.style.setProperty('--angle', `${f * Math.min(20, size * 3)}deg`);
+                back.style.setProperty('--drop', `${f * f * 17}%`);
+            });
         }
         if (ownSeat) {
             if (element.parentNode !== own) own.replaceChildren(element);
@@ -261,7 +312,14 @@ function renderTableSeats() {
     if (opponentElements.some((element, i) => opponents.children[i] !== element)) {
         opponents.replaceChildren(...opponentElements);
     }
-    opponents.style.setProperty('--seat-columns', Math.max(1, Math.min(4, opponentElements.length)));
+    opponents.style.setProperty('--opponents', Math.max(opponentElements.length, 1));
+    table.classList.toggle('many-players', opponentElements.length > 4);
+    if (active && active !== identity) {
+        const seat = tableSeats.get(active)?.element;
+        if (seat && opponents.scrollWidth > opponents.clientWidth) {
+            opponents.scrollLeft = seat.offsetLeft + seat.offsetWidth / 2 - opponents.clientWidth / 2;
+        }
+    }
 }
 
 function animateDraw(playerId, amount) {
@@ -311,29 +369,74 @@ function animateDraw(playerId, amount) {
     });
 }
 
-function renderHand() {
-    const version = hand.join(',');
-    if (version !== handVersion) {
-        const focused = document.activeElement;
-        const hadCardFocus = handElement.contains(focused);
-        const buttons = hand.map(number => {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.dataset.card = number;
-            button.className = 'playing-card';
-            paintCard(button, number);
-            button.addEventListener('click', () => play(number));
-            return button;
-        });
-        handElement.replaceChildren(...buttons);
-        handVersion = version;
-        if (hadCardFocus) {
-            const replacement = buttons.find(button => button.dataset.card === focused.dataset.card &&
-                playable.has(Number(button.dataset.card)));
-            if (replacement) replacement.focus({ preventScroll: true });
-        }
+function suitOrder(number) {
+    const suit = number < 48 ? Math.floor(number / 12) : number >= 50 ? number - 50 : 4;
+    return suit * 14 + (number < 48 ? number % 12 : 12);
+}
+
+function arrangeHand() {
+    const cards = handElement.children;
+    const count = cards.length;
+    if (!count || !handElement.clientWidth) return;
+    const width = parseFloat(getComputedStyle(cards[0]).width);
+    const available = handElement.clientWidth - 30;
+    // Keep a readable corner exposed. Extra cards scroll as a single hand.
+    const spacing = Math.max(30, width * .35, Math.min(width + 8, (available - width) / Math.max(1, count - 1)));
+    const full = width + (count - 1) * spacing;
+    handElement.style.setProperty('--start', `${Math.max(14, (handElement.clientWidth - full) / 2)}px`);
+    handElement.style.setProperty('--overlap', `${spacing - width}px`);
+    const fan = full <= available + 1 ? Math.min((count - 1) * 1.1, 6) : 0;
+    for (let i = 0; i < count; i++) {
+        const offset = count < 2 ? 0 : (2 * i / (count - 1)) - 1;
+        cards[i].style.setProperty('--tilt', `${fan * offset}deg`);
+        cards[i].style.setProperty('--arc', `${fan * offset * offset * .018 * width}px`);
     }
 }
+new ResizeObserver(arrangeHand).observe(handElement);
+
+$('sort-hand').addEventListener('click', () => {
+    sorted = !sorted;
+    $('sort-hand').setAttribute('aria-pressed', String(sorted));
+    $('sort-hand').title = sorted ? 'Restore deal order' : 'Sort hand by suit';
+    renderHand();
+    renderActions();
+});
+
+function renderHand() {
+    const ordered = sorted ? [...hand].sort((a, b) => suitOrder(a) - suitOrder(b)) : hand;
+    const version = ordered.join(',');
+    if (version === handVersion) return;
+    const focused = document.activeElement;
+    const hadCardFocus = handElement.contains(focused);
+    const buttons = ordered.map(number => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.card = number;
+        button.className = 'playing-card';
+        paintCard(button, number);
+        button.addEventListener('click', () => play(number));
+        return button;
+    });
+    handElement.replaceChildren(...buttons);
+    handVersion = version;
+    arrangeHand();
+    if (hadCardFocus) {
+        const replacement = buttons.find(button => button.dataset.card === focused.dataset.card &&
+            playable.has(Number(button.dataset.card)));
+        if (replacement) replacement.focus({ preventScroll: true });
+    }
+}
+
+handElement.addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    const legal = [...handElement.querySelectorAll('button:enabled')];
+    const index = legal.indexOf(event.target);
+    if (index < 0) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? legal.length - 1 :
+        (index + (event.key === 'ArrowRight' ? 1 : -1) + legal.length) % legal.length;
+    legal[next].focus();
+});
 
 function renderLobbyActions() {
     if (!state || state.started) return;
@@ -342,7 +445,7 @@ function renderLobbyActions() {
     $('add-ai-btn').disabled = !connected || pending || state.players.length >= 32;
     $('start-game-btn').disabled = !connected || pending || ready < 2;
     $('lobby-hint').textContent = !seatReady ? 'Reconnecting…' :
-        ready < 2 ? 'You need at least two players to start.' : '';
+        ready < 2 ? 'Invite a friend or add an AI player to start.' : '';
 }
 
 function renderActions() {
@@ -355,7 +458,12 @@ function renderActions() {
     const drawLabel = state.penalty_amount ? `Draw ${state.penalty_amount} cards` :
         state.has_drawn_this_turn ? 'Pass turn' : 'Draw card';
     const actionDisabled = !myTurn || !handReady || choosing || pending;
-    passButton.textContent = drawLabel;
+    $('draw-label').textContent = drawLabel;
+    $('draw-pile-count').textContent = state.has_drawn_this_turn && myTurn ? 'Pass turn' : `Draw · ${state.grab_deck_size}`;
+    $('sort-hand').disabled = hand.length < 2;
+    passButton.hidden = state.game_over || self()?.is_observer;
+    $('round-result').hidden = !state.game_over;
+    document.body.classList.toggle('my-turn', Boolean(myTurn));
     passButton.disabled = actionDisabled;
     drawPile.setAttribute('aria-label', drawLabel);
     drawPile.disabled = actionDisabled;
@@ -365,16 +473,39 @@ function renderActions() {
         button.classList.toggle('playable', legal && myTurn && !choosing);
         button.disabled = !offer || !legal;
     }
+    if (offer && handElement.scrollWidth > handElement.clientWidth + 2) {
+        const choices = [...handElement.querySelectorAll('button:enabled')];
+        const area = handElement.getBoundingClientRect();
+        // Keep at least one selectable corner in view after receiving a large penalty.
+        if (choices.length && !choices.some(button => {
+            const rect = button.getBoundingClientRect();
+            return rect.left >= area.left && rect.left + 30 <= area.right;
+        })) {
+            const first = choices[0].getBoundingClientRect();
+            handElement.scrollLeft += first.left - area.left - 24;
+        }
+    }
     $('hand-hint').textContent = !seatReady ? 'Reconnecting…' :
         state.game_over ? 'This round is over.' :
-        self()?.is_observer ? 'You’re out. Watch the remaining players finish.' :
+        self()?.is_observer ? 'You’re out. Watch the others finish.' :
         !self() ? 'Your seat is no longer at the table.' :
-        choosing ? 'Choose the suit to continue.' :
-        !myTurn ? 'Waiting for the current player.' :
+        choosing ? 'Choose the next suit.' :
+        !myTurn ? 'Waiting for ' + (current()?.name ?? 'the next player') + '…' :
         state.has_drawn_this_turn ? 'Play a highlighted card or pass.' :
-        playable.size ? 'Choose a highlighted card to play.' : `No playable cards. ${drawLabel}.`;
-    for (const button of suitButtons) button.disabled = pending || !handReady;
-    if (choosing && !finishingSuitDraw && !suitDialog.open) suitDialog.showModal();
+        !playable.size ? (state.penalty_amount ? 'Take the penalty.' : 'No matches. Draw a card.') :
+        state.penalty_amount ? 'Stack the penalty or draw.' : 'Play a highlighted card or draw.';
+    for (const button of suitButtons) {
+        button.disabled = pending || !handReady;
+        if (choosing) {
+            const count = hand.filter(number => cardData(number)?.key === button.dataset.sort).length;
+            button.querySelector('.suit-total').textContent = pluralCards(count);
+        }
+    }
+    if (choosing && !finishingSuitDraw && handReady && !suitDialog.open) {
+        $('rules').close();
+        $('table-details').close();
+        suitDialog.showModal();
+    }
     if (!choosing && suitDialog.open) suitDialog.close();
 }
 
@@ -385,7 +516,8 @@ function updateClock() {
     if (lastClock === remaining) return;
     lastClock = remaining;
     clock.hidden = remaining === null;
-    clock.textContent = remaining === null ? '' : `${remaining}s`;
+    $('time-left').textContent = remaining === null ? '' : `${remaining}s`;
+    $('suit-time').textContent = remaining === null ? '' : `· ${remaining}s left`;
     clock.classList.toggle('urgent', remaining !== null && remaining <= 10);
 }
 
@@ -402,13 +534,15 @@ function displayState(next, privateState = null) {
         if (!self() || self().hand_size === 0) hand = [];
     }
     $('room-entry').hidden = true;
+    document.body.classList.toggle('in-game', state.started);
+    $('table-info').hidden = !state.started;
     $('lobby-section').hidden = state.started;
     $('game-section').hidden = !state.started;
     $('view-controls').hidden = !state.started;
 
     if (!state.started) {
         renderSeats($('players-list'));
-        $('lobby-count').textContent = `${state.players.length} seated`;
+        $('lobby-count').textContent = state.players.length;
         renderLobbyActions();
         return;
     }
@@ -420,23 +554,23 @@ function displayState(next, privateState = null) {
     $('seat-count').textContent = state.players.length;
     renderTableSeats();
     renderSeats($('player-queue'));
-    $('hand-count').textContent = pluralCards(self()?.hand_size ?? 0);
+    if (justStarted) log(!state.turn_count ? 'The cards have been dealt.' : 'You’re back at the table.');
     $('direction-label').textContent = state.direction === -1 ? 'Counterclockwise' : 'Clockwise';
     $('game-direction').textContent = state.direction === -1 ? '↺' : '↻';
     $('penalty-info').hidden = !state.penalty_amount;
     $('penalty-info').textContent = `Penalty +${state.penalty_amount}`;
-    $('draw-pile-count').textContent = `Draw · ${state.grab_deck_size}`;
     const suit = suits[state.current_sort];
-    const symbol = document.createElement('span');
-    symbol.className = suit?.red ? 'suit-glyph red' : 'suit-glyph';
-    symbol.textContent = suit?.symbol ?? '–';
-    symbol.setAttribute('aria-hidden', 'true');
-    $('active-suit').replaceChildren(symbol, suit?.name || (state.waiting_for_suit_choice ? 'Suit choice' : 'Wild'));
+    const activeSuit = $('active-suit');
+    activeSuit.classList.toggle('red', Boolean(suit?.red));
+    const suitName = document.createElement('span');
+    suitName.textContent = state.waiting_for_suit_choice ? 'Choosing…' : suit?.name || 'Wild';
+    const mark = icon(suit?.name && !state.waiting_for_suit_choice ? suit.icon : 'cards');
+    activeSuit.replaceChildren(mark, suitName);
 
     if (discardVersion !== state.top_card) {
         paintCard($('top-card'), state.top_card);
         const discard = cardData(state.top_card);
-        $('discard-label').textContent = discard ? `Discard · ${discard.value}${discard.joker ? '' : discard.symbol}` : 'Discard';
+        $('discard-label').textContent = discard?.joker ? 'Joker' : 'Discard';
         discardVersion = state.top_card;
     }
     if (state.penalty_amount > lastPenalty) playSoundEffect('penalty');
@@ -455,14 +589,28 @@ function displayState(next, privateState = null) {
     if (state.game_over && !outcomeShown) {
         outcomeShown = true;
         const winner = state.first_out ?? state.players[state.winner];
-        showOutcome(winner ? `${winner.name} wins` : 'Round ended',
-            winner?.id === identity ? 'You were first to clear your hand.' : 'The table is closed for this round.');
+        const mine = winner?.id === identity;
+        showOutcome(mine ? 'You win!' : winner ? `${winner.name} wins!` : 'It’s a tie!',
+            !winner ? 'There were no cards left to draw.' :
+            !state.first_out ? 'Only one player is left at the table.' :
+            mine ? 'You were first to empty your hand.' : self()?.hand_size ?
+                `You had ${pluralCards(self().hand_size)} left.` : `${winner.name} was first out.`);
     }
+}
+
+function soloTable() {
+    return state?.players.length === 2 && state.players.some(player => player.is_ai);
 }
 
 function showOutcome(title, message) {
     $('win-player-name').textContent = title;
     $('win-message').textContent = message;
+    $('watch-game').hidden = state.game_over;
+    $('new-game').hidden = !state.game_over;
+    $('new-game').querySelector('span').textContent = soloTable() ? 'Play again' : 'Create new room';
+    $('rules').close();
+    $('table-details').close();
+    $('leave-modal').close();
     if (!winDialog.open) winDialog.showModal();
     playSoundEffect('win');
 }
@@ -470,6 +618,10 @@ function showOutcome(title, message) {
 function gameUpdate({ action, details = {}, acting_player: player, game_state: next }) {
     pending = false;
     const oldTop = state?.top_card;
+    const source = player?.id === identity ?
+        handElement.querySelector(`[data-card="${next.top_card}"]`) :
+        tableSeats.get(player?.id)?.backs.lastElementChild;
+    const origin = source?.getBoundingClientRect();
     const alreadyOut = self()?.is_observer;
     const drawsBeforeSuit = details.drawn_count > 0 && next.waiting_for_suit_choice && player?.id === identity;
     if (drawsBeforeSuit) finishingSuitDraw = true;
@@ -486,6 +638,16 @@ function gameUpdate({ action, details = {}, acting_player: player, game_state: n
         log(`${name} drew ${pluralCards(details.drawn_count)}.`);
     }
     if (action === 'play' || action === 'win') {
+        if (origin && table.dataset.view === '2d' && !reducedMotion.matches && !document.hidden) {
+            const discard = $('top-card');
+            const target = discard.getBoundingClientRect();
+            const dx = origin.left + origin.width / 2 - target.left - target.width / 2;
+            const dy = origin.top + origin.height / 2 - target.top - target.height / 2;
+            discard.animate([
+                { transform: `translate(${dx}px,${dy}px) rotate(-12deg) scale(${Math.min(1, origin.width / target.width)})` },
+                { transform: 'rotate(7deg)' },
+            ], { duration: 285, easing: 'cubic-bezier(.15,.72,.26,1)' });
+        }
         const card = cardData(next.top_card)?.label ?? 'a card';
         log(`${name} played ${card}.`);
         if (!details.drawn_count && next.top_card !== oldTop) playSoundEffect('card');
@@ -513,23 +675,76 @@ passButton.addEventListener('click', () => play(null));
 drawPile.addEventListener('click', () => play(null));
 $('add-ai-btn').addEventListener('click', () => roomAction('add_ai_player'));
 $('start-game-btn').addEventListener('click', () => roomAction('start_game'));
-$('leave-game').addEventListener('click', () => {
-    $('leave-game').disabled = true;
-    if (identity) forgetSeat(code);
-    const exit = () => location.assign('/');
-    if (socket.connected && identity) {
-        socket.timeout(1000).emit('leave_room', { room_code: code, player_id: identity }, exit);
-    } else exit();
+function setMenu(open) {
+    $('more-actions').setAttribute('aria-expanded', String(open));
+    $('room-tools').classList.toggle('open', open);
+}
+$('more-actions').addEventListener('click', () => setMenu(!$('room-tools').classList.contains('open')));
+document.addEventListener('click', event => {
+    if (!event.target.closest('#more-actions, .audio-control')) setMenu(false);
 });
-$('copy-invite').addEventListener('click', async () => {
-    const link = `${location.origin}/room/${code}`;
-    try {
-        await navigator.clipboard.writeText(link);
-        toast('Invite link copied.');
-    } catch {
-        window.prompt('Copy this invite link', link);
+document.addEventListener('focusin', event => {
+    if (!event.target.closest('#room-tools, #more-actions')) setMenu(false);
+});
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && $('room-tools').classList.contains('open')) {
+        setMenu(false);
+        $('more-actions').focus();
     }
 });
+
+function exitRoom(destination = '/') {
+    if (leaving) return;
+    leaving = true;
+    $('leave-game').disabled = true;
+    if (identity) forgetSeat(code);
+    const exit = () => location.replace(destination);
+    if (socket.connected && identity) {
+        socket.timeout(1200).emit('leave_room', { room_code: code, player_id: identity }, exit);
+    } else exit();
+}
+
+function requestExit() {
+    if (state?.started && !state.game_over && identity && self()) {
+        $('leave-modal').showModal();
+    } else exitRoom();
+}
+$('leave-game').addEventListener('click', requestExit);
+$('home-link').addEventListener('click', event => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    requestExit();
+});
+document.querySelector('[data-quit]').addEventListener('click', requestExit);
+$('confirm-leave').addEventListener('click', () => exitRoom());
+$('result-exit').addEventListener('click', () => exitRoom());
+$('new-game').addEventListener('click', async () => {
+    if (!state?.game_over || leaving) return;
+    $('new-game').disabled = true;
+    try {
+        const url = await openTable({ name: self()?.name ?? $('guest-name').value, solo: soloTable() });
+        exitRoom(url);
+    } catch (error) {
+        $('new-game').disabled = false;
+        $('win-message').textContent = error.message;
+    }
+});
+for (const button of document.querySelectorAll('[data-copy]')) {
+    button.addEventListener('click', async () => {
+        const link = button.dataset.copy === 'link';
+        const value = link ? `${location.origin}/room/${encodeURIComponent(code)}` : code;
+        try {
+            await navigator.clipboard.writeText(value);
+            const confirmation = link ? 'Invite link copied.' : 'Room code copied.';
+            if (button.closest('dialog')) {
+                button.textContent = confirmation;
+                setTimeout(() => button.replaceChildren('Room ' + code + ' ', icon('copy')), 1800);
+            } else toast(confirmation);
+        } catch {
+            window.prompt(link ? 'Copy this invite link' : 'Copy this room code', value);
+        }
+    });
+}
 
 suitDialog.addEventListener('cancel', event => event.preventDefault());
 for (const button of suitButtons) {
@@ -538,11 +753,16 @@ for (const button of suitButtons) {
     });
 }
 
-$('guest-name').value = localStorage.getItem('playerName') ?? '';
 $('name-form').addEventListener('submit', event => {
     event.preventDefault();
     if (!socket.connected) return;
     const playerName = $('guest-name').value.trim();
+    const error = nameError(playerName);
+    if (error) {
+        showEntry(error, true);
+        $('guest-name').focus();
+        return;
+    }
     localStorage.setItem('playerName', playerName);
     showEntry('Joining the room…');
     socket.emit('join_room', { room_code: code, player_name: playerName });
@@ -553,7 +773,7 @@ socket.on('connect', () => {
     if (token) {
         socket.emit('join_room', { room_code: code, resume_token: token });
     } else if (!identity) {
-        showEntry('Enter your name to join this room.', true);
+        showEntry('Enter your name to join room ' + code + '.', true);
     }
 });
 
@@ -586,7 +806,6 @@ socket.on('ai_player_added', data => {
 socket.on('game_started', data => {
     pending = false;
     displayState(data.game_state);
-    log('The round started.');
 });
 socket.on('game_update', gameUpdate);
 socket.on('ai_move', gameUpdate);
@@ -609,13 +828,34 @@ socket.on('player_auto_passed', data => {
     animateDraw(data.acting_player?.id, data.drawn_count);
     log(`${data.player_name} timed out and passed.`);
 });
+function clearHandAndSeat() {
+    seatReady = false;
+    handReady = false;
+    pending = false;
+    state = null;
+    identity = null;
+    hand = [];
+    playable.clear();
+    renderHand();
+    for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+    setView('2d');
+}
+
+function closeSeat(reason) {
+    // Drop private state now. Leaving the room document also closes its transport.
+    socket.off();
+    socket.io.reconnection(false);
+    clearHandAndSeat();
+    location.replace('/#' + reason);
+}
+
 socket.on('player_kicked', data => {
     pending = false;
     displayState(data.game_state);
     log(`${data.player_name} was removed after three timeouts.`);
     if (!self()) {
         forgetSeat(code);
-        toast('Your seat was removed after three timeouts.', 'error');
+        closeSeat('seat-removed');
     }
 });
 socket.on('game_tied', data => {
@@ -624,12 +864,21 @@ socket.on('game_tied', data => {
 });
 socket.on('error', ({ message, code: errorCode }) => {
     pending = false;
-    if (errorCode === 'seat_expired') forgetSeat(code);
+    if (errorCode === 'seat_expired' || message === 'Room not found') {
+        forgetSeat(code);
+        if (state) {
+            clearHandAndSeat();
+            showEntry(message, errorCode === 'seat_expired');
+            return;
+        }
+    }
     if ($('room-entry').hidden) {
         toast(message, 'error');
         renderActions();
     } else {
-        showEntry(message, message !== 'Room not found' && message !== 'Game already started');
+        const canJoin = message !== 'Room not found' && message !== 'Game already started';
+        showEntry(message === 'Room not found' ? 'Room not found. Check the invitation or create a new room.' :
+            message === 'Game already started' ? 'This game has already started.' : message, canJoin);
     }
 });
 socket.on('disconnect', () => {
@@ -642,18 +891,6 @@ socket.on('disconnect', () => {
 socket.on('connect_error', () => {
     if (!state) showEntry('Could not connect to Pesten. Reconnecting…');
 });
-socket.on('seat_moved', () => {
-    socket.disconnect();
-    identity = null;
-    hand = [];
-    playable.clear();
-    state = null;
-    renderHand();
-    $('lobby-section').hidden = true;
-    $('game-section').hidden = true;
-    $('view-controls').hidden = true;
-    setView('2d');
-    showEntry('This seat is now open in another tab.');
-});
+socket.on('seat_moved', () => closeSeat('seat-moved'));
 
-setInterval(updateClock, 250);
+setInterval(updateClock, 500);

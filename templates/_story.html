@@ -1,0 +1,93 @@
+{% import '_ui.html' as ui %}
+{% set repo = 'https://github.com/Jubliano-sama/Pesten' %}
+{% set blog = 'https://tiamopastoor.com/blog/2017/2017-03-01-pesten/' %}
+<article class="story" id="ai" aria-labelledby="story-title">
+    <header class="story-header">
+        <div>
+            <p class="story-kicker">Behind Pesten</p>
+            <h1 id="story-title" tabindex="-1">How this <span>AI</span><br>was created</h1>
+            <p class="byline">By Tommie Kalb</p>
+        </div>
+        <img src="{{ url_for('static', filename='art/computer.svg') }}" width="270" height="232" loading="lazy" alt="">
+    </header>
+
+    <div class="paper story-paper">
+        <section>
+            <p class="story-date">{{ ui.icon('heart') }} Around 2018</p>
+            <h2>The blog post that started it</h2>
+            <p>Around 2018 I came across Tiamo Pastoor’s Dutch blog, <a href="https://rodepanda.com/nl/schrijven/overig/niet-dat-het-uitmaakt/" lang="nl" hreflang="nl">Niet Dat Het Uitmaakt</a>. On 1 March 2017 he’d published a post called <a href="{{ blog }}" lang="nl" hreflang="nl">Pesten (het kaartspel)</a>. Years later I’d forgotten the title and even his name, but I could still remember his joke about <a href="{{ blog }}#vraag-4tien-wasmachien" lang="nl" hreflang="nl">“Tien wasmachien?”</a> Spell <em lang="nl">wasmachine</em> correctly and the rhyme falls apart.</p>
+            <p>What stuck with me was how he went about <a href="{{ blog }}#vraag-6wat-is-de-beste-strategie" hreflang="nl">finding the best strategy</a>. He wrote a program to play Pesten, gave the players different rules to follow and counted wins. One player would save Twos and Jokers until the next player was nearly out.</p>
+            <p>That left me with a question. He could find the best strategy <em>he’d thought of</em>. <strong>Could a computer come up with a better one on its own?</strong></p>
+        </section>
+
+        <section>
+            <p class="story-date">{{ ui.icon('club') }} November 2021</p>
+            <h2>One game, four players</h2>
+            <p>I turned that question into a school project. First I needed a version of Pesten that could play itself. My <a href="{{ repo }}/blob/0aca339b2ec9c1d3ba5acd81cd45d8511f019a6f/main.py">first Python script</a>, from 1 November, ended with these two lines.</p>
+            <pre aria-label="Run one simulation for four players"><code><span>for</span> i <span>in</span> range(<b>1</b>):
+    simRandomGame(<b>4</b>)</code></pre>
+            <p>My first player did exactly what Tiamo’s simplest one did. It went through its hand and played the first card that fit. The next day I got Twos and Jokers working. Later that day, players could actually win. By 13 November I’d set the loop to <a href="{{ repo }}/blob/9883b4473339aed9a2c396ac4f4087a61aa11bcb/main.py">100,000 games</a> and was counting wins and turns.</p>
+        </section>
+
+        <section>
+            <p class="story-date">{{ ui.icon('diamond') }} March 2022</p>
+            <h2>“AI can now train, successfully!”</h2>
+            <p>That was my <a href="{{ repo }}/commit/a899c2c62b8a83929a55c922237005045196e3ec">commit message on 5 March</a>. Two days later I added self-play. Soon I had the <a href="{{ repo }}/blob/25329d0207bd279c7cf6341149bd894e4a012a6b/ppo.py#L128-L157">same neural network in all four seats</a>, each playing its own hand.</p>
+            <p>I used <strong>reinforcement learning</strong>. During practice, the network tries different legal moves. At the end of a game, the winner gets a positive score and the losers get a negative one. The method I used, called Proximal Policy Optimization (PPO), nudges the network towards decisions that turned out better than it expected.</p>
+            <p>Say you hang on to a Joker for six turns and then use it to stop someone going out. The result can teach the network something about that earlier choice to keep the Joker, even though the payoff came much later.</p>
+        </section>
+
+        <section>
+            <p class="story-date">{{ ui.icon('spade') }} 2025</p>
+            <h2>Back to handwritten strategies</h2>
+            <p>Almost three years after the school project, I came back to the code. And I ended up doing what Tiamo had done. I wrote <a href="{{ repo }}/blob/b851b83b18b95d2c01164abc3111a869ccc9f8da/smartAgent.py">my own strategy by hand</a>.</p>
+            <p>It could look ahead through a chain of Sevens and score the hand it would have left. That gave the learning player a tougher opponent. I also had it play against <a href="{{ repo }}/blob/2e46e427ea4677c03255f91fda8555c28375b3d5/ppo2.py#L308-L319">older versions of itself</a>. In July I put the game <a href="{{ repo }}/commit/274d09ca93bc18d8c293cfe7054f85d4e5dbbe90">in a browser</a> so you could take a seat too.</p>
+        </section>
+
+        <section>
+            <p class="story-date">{{ ui.icon('heart') }} 2026</p>
+            <h2>Would you play that Eight?</h2>
+            <p>The version I built for tables of two to eight active players is called <strong>HERO</strong>. It sees its hand and what happens in public. If you draw on hearts, that’s a clue you might be short on hearts. Your cards stay hidden.</p>
+            <p>Here’s an opening hand from the December 2026 model. The Five of Hearts is on the table. Both the Eight and the King are legal. Change the number of players and watch what HERO picks.</p>
+            <div class="example" data-size="2">
+                <div class="switcher" role="group" aria-label="Example table size">
+                    <button type="button" aria-pressed="true" data-players="2">2 players</button>
+                    <button type="button" aria-pressed="false" data-players="4">4 players</button>
+                </div>
+                <div class="example-piles" aria-hidden="true">
+                    <img src="{{ url_for('static', filename='art/back.svg') }}" class="playing-card" alt="">
+                    <span class="playing-card" data-example="4"></span>
+                </div>
+                <div class="example-hand" role="img" aria-label="HERO holds the Eight and King of Hearts, Three and Queen of Diamonds, Six of Spades, Four and Ten of Clubs.">
+                    {% for number in [7, 10, 14, 23, 29, 39, 45] %}
+                    <span class="playing-card" data-example="{{ number }}" aria-hidden="true"></span>
+                    {% endfor %}
+                </div>
+                <p class="example-choice" aria-live="polite">
+                    <span id="duel-choice">HERO draws a card.</span>
+                    <span id="group-choice" hidden>HERO plays the Eight of Hearts.</span>
+                </p>
+            </div>
+            <p>In a duel, an Eight skips your only opponent, so you get another turn. With four players, it skips one person and the next person gets to play. I never wrote a rule telling HERO to save this Eight in a duel. That choice came out of training.</p>
+            <details>
+                <summary>How does HERO pick a move?</summary>
+                <p>The computer turns its hand and the public clues into numbers. They describe things like how many cards you have left, which ranks have been played and which suits you drew on.</p>
+                <p>HERO’s neural network has 7,508,842 adjustable numbers, called parameters. It uses the same calculation for each suit. That way, something it learns about a run of hearts also works for clubs.</p>
+                <p>The game rules filter out illegal moves. The network scores each remaining option, including drawing. In a game here it takes the highest score, with one shortcut. If it can play its last card, it does.</p>
+            </details>
+        </section>
+
+        <section>
+            <p class="story-date">{{ ui.icon('club') }} December 2026</p>
+            <h2>Did it get better, or just luckier?</h2>
+            <p>In the December training run alone, HERO played over <strong>4.2 million practice games</strong> by the time I saved the version you can play here. To compare it with November’s version, I dealt 2,048 two-player games and then swapped seats and played each deal again.</p>
+            <p>December’s player won <strong>2,200 of those 4,096 games</strong>. That’s 53.7% against the previous version. The opponent matters. Against a player choosing cards at random, it won 89.5% in a separate two-player test.</p>
+            <p>There’s a funny detail at the <a href="{{ blog }}#wat-hebben-we-geleerd" hreflang="nl">end of Tiamo’s post</a>. He jokes about pretending you can’t play and hoarding special cards for later. Years later, I dealt a hand to a network that had never read his blog. It had two perfectly good hearts. It drew.</p>
+            <p>I still don’t know the best possible way to play Pesten. But I can give the computer a hand, watch it do something I wouldn’t have thought of, and deal that same hand again to see if it works.</p>
+        </section>
+        <footer class="story-footer">
+            <a href="#menu" class="btn primary">{{ ui.icon('cards') }} Back to the game</a>
+            <a href="{{ repo }}" class="source-link">Explore the code on GitHub {{ ui.icon('next') }}</a>
+        </footer>
+    </div>
+</article>

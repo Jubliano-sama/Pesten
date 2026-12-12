@@ -1,268 +1,297 @@
 import {
-    AmbientLight, BoxGeometry, CanvasTexture, CylinderGeometry, DirectionalLight, Group,
+    AmbientLight, CanvasTexture, CylinderGeometry, DirectionalLight, Group,
     Mesh, MeshBasicMaterial, MeshStandardMaterial, OrthographicCamera,
     PlaneGeometry, Scene, SRGBColorSpace, Vector3, WebGLRenderer,
 } from '../vendor/three-r187.js';
-import { cardData } from './cards.js';
+import { cardArtwork, cardData } from './cards.js?v=4';
 
-const drawSpot = -1.25;
-const discardSpot = 1.25;
-const cardWidth = 1.18;
-const cardLength = 1.67;
+const viewHeight = 6.4;
+const surfaceDepth = -.19;
+const cardDepth = -.28;
+const tilt = Math.PI / 2;
 
-function canvasTexture(width, height, paint) {
+function texture(canvas) {
+    const map = new CanvasTexture(canvas);
+    map.colorSpace = SRGBColorSpace;
+    map.anisotropy = 4;
+    return map;
+}
+
+function paintedTexture(width, height, paint) {
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
-    paint(canvas.getContext('2d'));
-    const texture = new CanvasTexture(canvas);
-    texture.colorSpace = SRGBColorSpace;
-    return texture;
+    paint(canvas.getContext('2d'), width, height);
+    return texture(canvas);
 }
 
-function feltTexture() {
-    return canvasTexture(512, 512, ctx => {
-        const pixels = ctx.createImageData(512, 512);
-        let seed = 5483;
-        for (let i = 0; i < pixels.data.length; i += 4) {
-            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-            const grain = (seed >>> 27) - 16;
-            pixels.data.set([31 + grain, 100 + grain, 73 + grain, 255], i);
-        }
-        ctx.putImageData(pixels, 0, 0);
-        for (const [width, height] of [[235, 231], [232, 228]]) {
-            ctx.strokeStyle = '#c7ae745f';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.ellipse(256, 256, width, height, 0, 0, Math.PI * 2);
-            ctx.stroke();
-        }
-    });
+function grain(ctx, strength) {
+    const { width, height } = ctx.canvas;
+    const pixels = ctx.getImageData(0, 0, width, height);
+    let seed = 1153;
+    for (let i = 0; i < pixels.data.length; i += 4) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        const amount = ((seed >>> 24) / 255 - .5) * strength;
+        pixels.data[i] += amount;
+        pixels.data[i + 1] += amount;
+        pixels.data[i + 2] += amount;
+    }
+    ctx.putImageData(pixels, 0, 0);
 }
 
-function cardTexture(card) {
-    return canvasTexture(192, 272, ctx => {
-        ctx.fillStyle = '#eee2c9';
+function feltTexture(ctx, w, h) {
+    ctx.save();
+    ctx.scale(w / 2, h / 2);
+    ctx.translate(1, 1);
+    const pool = ctx.createRadialGradient(0, 0, .1, 0, 0, 1);
+    pool.addColorStop(0, '#22915f');
+    pool.addColorStop(.63, '#137954');
+    pool.addColorStop(.94, '#0f6445');
+    pool.addColorStop(1, '#0a4637');
+    ctx.fillStyle = pool;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+    grain(ctx, 32);
+    ctx.translate(w / 2, h / 2);
+    ctx.strokeStyle = '#fbe5a189';
+    ctx.lineWidth = 2;
+    for (const inset of [18, 24]) {
         ctx.beginPath();
-        ctx.roundRect(0, 0, 192, 272, 11);
-        ctx.fill();
-        if (!card) {
-            ctx.fillStyle = '#244a3c';
-            ctx.fillRect(9, 9, 174, 254);
-            ctx.save();
+        ctx.ellipse(0, 0, w / 2 - inset, h / 2 - inset, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([6, 6]);
+        ctx.strokeStyle = '#fff3bf69';
+    }
+    ctx.fillStyle = '#ffeec452';
+    for (const dy of [-1, 1]) {
+        for (const dx of [-1, 0, 1]) {
+            const x = 25 * dx;
+            const y = dy * (h / 2 - 43);
+            const r = dx === 0 ? 9 : 5;
             ctx.beginPath();
-            ctx.rect(12, 12, 168, 248);
-            ctx.clip();
-            ctx.strokeStyle = '#c0b78938';
-            for (let x = -272; x < 460; x += 10) {
-                ctx.beginPath();
-                ctx.moveTo(x, 0);
-                ctx.lineTo(x + 272, 272);
-                ctx.moveTo(x, 0);
-                ctx.lineTo(x - 272, 272);
-                ctx.stroke();
-            }
-            ctx.restore();
-            ctx.fillStyle = '#17372b';
-            ctx.strokeStyle = '#cfb479';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.arc(96, 136, 35, 0, Math.PI * 2);
+            ctx.moveTo(x, y - r);
+            ctx.lineTo(x + r * .8, y);
+            ctx.lineTo(x, y + r);
+            ctx.lineTo(x - r * .8, y);
             ctx.fill();
-            ctx.stroke();
-            ctx.fillStyle = '#e3c789';
-            ctx.textAlign = 'center';
-            ctx.font = '39px Georgia';
-            ctx.fillText('♠', 96, 150);
-            return;
         }
-
-        ctx.strokeStyle = '#a48c614e';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(7, 7, 178, 258);
-        ctx.fillStyle = card.red ? '#a6302b' : card.joker ? '#7c582c' : '#1a3025';
-        for (const rotated of [false, true]) {
-            ctx.save();
-            if (rotated) {
-                ctx.translate(192, 272);
-                ctx.rotate(Math.PI);
-            }
-            ctx.textAlign = 'center';
-            ctx.font = 'bold 30px Georgia';
-            ctx.fillText(card.value, 30, 42);
-            ctx.font = '23px Georgia';
-            ctx.fillText(card.symbol, 30, 66);
-            ctx.restore();
-        }
-        ctx.textAlign = 'center';
-        ctx.font = '110px Georgia';
-        ctx.fillText(card.symbol, 96, 173);
-    });
+    }
 }
 
-function createScene(host, { hero = false, onLost = () => {}, onPiles = () => {} } = {}) {
-    const renderer = new WebGLRenderer({ alpha: true, antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+function woodTexture(ctx, w, h) {
+    const tint = ctx.createLinearGradient(0, 0, w * .27, h);
+    tint.addColorStop(0, '#b97848');
+    tint.addColorStop(.5, '#92522f');
+    tint.addColorStop(1, '#da8a4c');
+    ctx.fillStyle = tint;
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 215; i++) {
+        ctx.strokeStyle = ['#fcbd7352', '#49210e47', '#8242216b'][i % 3];
+        ctx.lineWidth = 1 + .68 * Math.sin(i * 1.6);
+        ctx.beginPath();
+        const y = (i / 210) * h;
+        for (let x = 0; x <= w; x += 8) {
+            const wiggle = 2 * Math.sin(x * .042 + i * .29) + 7 * Math.sin(x * .009 + i * .05);
+            ctx.lineTo(x, y + wiggle);
+        }
+        ctx.stroke();
+    }
+    grain(ctx, 13);
+}
+
+function ovalShadow(ctx) {
+    const glow = ctx.createRadialGradient(128, 128, 72, 128, 128, 127);
+    glow.addColorStop(0, '#001916d6');
+    glow.addColorStop(.76, '#001916a4');
+    glow.addColorStop(1, '#00191600');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, 256, 256);
+}
+
+function cardShadow(ctx) {
+    ctx.fillStyle = '#001912aa';
+    ctx.shadowColor = '#001810';
+    ctx.shadowBlur = 13;
+    ctx.beginPath();
+    ctx.roundRect(24, 24, 152, 224, 13);
+    ctx.fill();
+}
+
+export function mountTable(host, { onLost, onPiles }) {
+    const canvas = document.createElement('canvas');
+    const settings = { alpha: true, antialias: true, powerPreference: 'low-power' };
+    const context = canvas.getContext('webgl2', settings);
+    if (!context) throw new Error('WebGL 2 is unavailable');
+    const renderer = new WebGLRenderer({ canvas, context, ...settings });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.domElement.tabIndex = -1;
     host.append(renderer.domElement);
-
     const scene = new Scene();
-    const camera = new OrthographicCamera(-6, 6, 4, -4, 0.1, 50);
-    camera.position.set(0, hero ? 10 : 12.4, hero ? 10.5 : 10.9);
-    camera.lookAt(0, -.22, 0);
-    scene.add(new AmbientLight(0xffeedb, 1.7));
-    const light = new DirectionalLight(0xffebc7, 2.3);
-    light.position.set(-3, 8, 3);
-    scene.add(light);
+    const camera = new OrthographicCamera(-6, 6, viewHeight / 2, -viewHeight / 2, .1, 50);
+    camera.position.set(0, 14, 9.2);
+    camera.lookAt(0, 0, 0);
+    scene.add(new AmbientLight(0xfff8ee, 1.5));
+    const key = new DirectionalLight(0xffeed9, 2.45);
+    key.position.set(-5, 9, 3.5);
+    scene.add(key);
 
-    const shadowMap = canvasTexture(256, 256, ctx => {
-        const blur = ctx.createRadialGradient(128, 128, 45, 128, 128, 128);
-        blur.addColorStop(0, '#000b');
-        blur.addColorStop(.72, '#0007');
-        blur.addColorStop(1, '#0000');
-        ctx.fillStyle = blur;
-        ctx.fillRect(0, 0, 256, 256);
-    });
-    const shadow = new Mesh(new PlaneGeometry(13.7, 10.8), new MeshBasicMaterial({ map: shadowMap, transparent: true, depthWrite: false }));
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.position.set(.28, -.92, .32);
-    scene.add(shadow);
-
-    function oval(radiusX, radiusZ, depth, y, material) {
-        const mesh = new Mesh(new CylinderGeometry(1, 1, depth, 112), material);
-        mesh.scale.set(radiusX, 1, radiusZ);
-        mesh.position.y = y;
-        scene.add(mesh);
-    }
-    const material = color => new MeshStandardMaterial({ color, roughness: .78 });
-    const felt = feltTexture();
-    oval(4.98, 3.46, .31, -.54, material(0x31231a));
-    oval(5.24, 3.62, .17, -.34, material(0x201710));
-    oval(5.32, 3.69, .035, -.25, material(0x95744a));
-    oval(5.36, 3.72, .22, -.12, material(0x574031));
-    oval(5.02, 3.44, .025, .003, material(0xb99b66));
-    oval(4.96, 3.39, .026, .014, new MeshStandardMaterial({ map: felt, roughness: 1 }));
-
-    const cardBody = new BoxGeometry(cardWidth * .98, .041, cardLength * .985);
-    const cardSurface = new PlaneGeometry(cardWidth, cardLength);
-    const cardEdge = material(0xe6d7b8);
-    const backs = new MeshBasicMaterial({ map: cardTexture(null), alphaTest: .5 });
-    const faceMaterials = new Map();
-
-    function makeCard(x, y, z, rotation, face = backs, scale = 1) {
-        const group = new Group();
-        const edge = new Mesh(cardBody, cardEdge);
-        group.add(edge);
-        const faceMesh = new Mesh(cardSurface, face);
-        faceMesh.rotation.x = -Math.PI / 2;
-        faceMesh.position.y = .022;
-        group.add(faceMesh);
-        group.position.set(x, y, z);
-        group.rotation.y = rotation;
-        group.scale.setScalar(scale);
-        scene.add(group);
-        return { group, faceMesh };
-    }
-
-    function faceFor(number) {
-        if (!faceMaterials.has(number)) {
-            faceMaterials.set(number, new MeshBasicMaterial({ map: cardTexture(cardData(number)), alphaTest: .5 }));
-        }
-        return faceMaterials.get(number);
-    }
-
-    const drawCards = [];
-    let discard;
-    if (hero) {
-        for (let i = 0; i < 5; i++) makeCard(-2.9 + i * .018, .06 + i * .047, -.94, -.16, backs, 1.02);
-        makeCard(-1.38, .10, .43, .38, faceFor(42), 1.65);
-        makeCard(.18, .18, .28, .03, faceFor(11), 1.65);
-        makeCard(1.63, .26, .43, -.3, faceFor(24), 1.65);
-    } else {
-        for (let i = 0; i < 5; i++) drawCards.push(makeCard(drawSpot + i * .031, .056 + i * .045, .17, -.08));
-        discard = makeCard(discardSpot, .06, .17, .12);
-        discard.group.visible = false;
-    }
-
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
     let visible = true;
-    let frame = 0;
     let disposed = false;
-    let animationStart = 0;
-    let reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-    const render = now => {
-        frame = 0;
-        if (!visible || disposed || !host.clientWidth || !host.clientHeight) return;
-        if (animationStart && discard) {
-            const progress = Math.min((now - animationStart) / 230, 1);
-            const eased = 1 - (1 - progress) ** 3;
-            discard.group.position.set(discardSpot + .75 * (1 - eased), .06 + .8 * (1 - eased), .17 + .28 * (1 - eased));
-            discard.group.rotation.y = .12 + .2 * (1 - eased);
-            if (progress < 1) requestRender();
-            else animationStart = 0;
-        }
-        renderer.render(scene, camera);
-    };
-    const requestRender = () => {
+    let frame = 0;
+    let lastCard;
+    let startedAt = 0;
+    let pileX = 0;
+    let width = 0;
+    let height = 0;
+
+    function requestRender() {
         if (!frame && visible && !disposed) frame = requestAnimationFrame(render);
+    }
+
+    const rail = [];
+    function oval(fraction, depth, y, color, map) {
+        const mat = map ? new MeshBasicMaterial({ map }) : new MeshStandardMaterial({ color, roughness: .74 });
+        const mesh = new Mesh(new CylinderGeometry(1, 1, depth, 160), mat);
+        mesh.position.set(0, y, surfaceDepth);
+        scene.add(mesh);
+        rail.push({ mesh, fraction });
+    }
+    // A lower lip, walnut rail, brass edging and a recessed green surface.
+    oval(.966, .32, -.45, 0x321f19);
+    oval(.99, .1, -.29, 0x562b1f);
+    oval(.995, .042, -.232, 0xb2773e);
+    oval(1, .18, -.125, 0x74412f);
+    oval(.996, .038, -.03, 0xdaa059);
+    oval(.984, .026, 0, null, paintedTexture(768, 384, woodTexture));
+    oval(.92, .025, .02, 0xf3bd6a);
+    oval(.909, .02, .04, 0x50371d);
+    oval(.901, .012, .055, null, paintedTexture(1024, 640, feltTexture));
+
+    const plane = new PlaneGeometry(1, 1);
+    const surface = (material, parent = scene) => {
+        const mesh = new Mesh(plane, material);
+        mesh.rotation.x = -tilt;
+        parent.add(mesh);
+        return mesh;
     };
+    const shadow = map => new MeshBasicMaterial({ map, transparent: true, depthWrite: false });
+    const underTable = surface(shadow(paintedTexture(256, 256, ovalShadow)));
+    underTable.position.set(.03, -.7, -.1);
+    const soft = shadow(paintedTexture(200, 272, cardShadow));
+    const underDeck = surface(soft);
+    const underDiscard = surface(soft);
+    const deck = new Group();
+    const discard = new Group();
+    scene.add(deck, discard);
+    const back = new MeshBasicMaterial({ color: 0xb62b30, alphaTest: .5 });
+    const face = new MeshBasicMaterial({ color: 0xfff6dc, alphaTest: .5 });
+    const faces = new Map();
+    function loadCard(number, material) {
+        if (faces.has(number)) {
+            material.map = faces.get(number);
+            return;
+        }
+        cardArtwork(number).then(canvas => {
+            if (disposed || (number !== null && lastCard !== number)) return;
+            if (!faces.has(number)) faces.set(number, texture(canvas));
+            material.map = faces.get(number);
+            material.color.set(0xffffff);
+            material.needsUpdate = true;
+            requestRender();
+        });
+    }
+    loadCard(null, back);
+    const layers = Array.from({ length: 10 }, (_, index) => {
+        const layer = surface(back, deck);
+        layer.position.y = .022 * index;
+        return layer;
+    });
+    surface(face, discard);
+    deck.rotation.y = .072;
+
+    function render(now) {
+        frame = 0;
+        if (!visible || disposed || !width || !height) return;
+        const amount = startedAt && !motion.matches ? Math.max(0, 1 - (now - startedAt) / 250) ** 3 : 0;
+        discard.position.set(pileX + amount * .51, .101 + amount * .81, cardDepth - amount * .44);
+        discard.rotation.y = -.105 - amount * .33;
+        if (amount > 0) requestRender();
+        else startedAt = 0;
+        renderer.render(scene, camera);
+    }
+
+    function project(x, y, z) {
+        const p = new Vector3(x, y, z).project(camera);
+        return { x: (1 + p.x) * width / 2, y: (1 - p.y) * height / 2 };
+    }
+
+    function positionTargets() {
+        if (!width || !height) return;
+        const last = layers.filter(layer => layer.visible).length - 1;
+        const elevation = layers[Math.max(0, last)].position.y;
+        const draw = project(-pileX, deck.position.y + elevation, cardDepth);
+        const top = project(pileX, .101, cardDepth);
+        const cardWidth = project(1, 0, 0).x - width / 2;
+        const cardHeight = project(0, 0, .5).y - project(0, 0, -.5).y;
+        onPiles(draw, top, cardWidth * deck.scale.x + 4, cardHeight * deck.scale.z + 4);
+    }
 
     function resize() {
-        const { clientWidth: width, clientHeight: height } = host;
-        if (!width || !height || disposed) return;
-        const scale = Math.min(width / (hero ? 11.4 : 11.65), height / (hero ? 8.3 : 6.65));
-        camera.left = -width / scale / 2;
-        camera.right = -camera.left;
-        camera.bottom = -height / scale / 2;
-        camera.top = -camera.bottom;
+        if (disposed || !visible) return;
+        width = host.clientWidth;
+        height = host.clientHeight;
+        if (!width || !height) return;
+        const viewWidth = width / height * viewHeight;
+        camera.left = -viewWidth / 2;
+        camera.right = viewWidth / 2;
         camera.updateProjectionMatrix();
         camera.updateMatrixWorld();
         renderer.setSize(width, height);
-        const screen = (x, y, z) => {
-            const point = new Vector3(x, y, z).project(camera);
-            return { x: (1 + point.x) * width / 2, y: (1 - point.y) * height / 2 };
-        };
-        if (!hero) {
-            const draw = screen(drawSpot + .06, .17, .17);
-            const top = screen(discardSpot, .06, .17);
-            const height = Math.max(48, Math.abs(screen(0, .06, -cardLength / 2).y -
-                screen(0, .06, cardLength / 2).y) + 4);
-            onPiles(draw, top, cardWidth * scale + 8, height);
+
+        const narrow = width < 720;
+        const radiusX = viewWidth * .478;
+        const radiusZ = 3.31;
+        for (const { mesh, fraction } of rail) {
+            mesh.scale.set(radiusX * fraction, 1, radiusZ * fraction);
         }
+        underTable.scale.set(radiusX * 2.17, radiusZ * 2.26, 1);
+        // Space piles in screen units so touch targets stay separated on portrait phones.
+        const cardWidth = Math.min(1.97, viewWidth * (narrow ? .18 : .144), 140 * viewHeight / height);
+        const cardLength = cardWidth * 1.4;
+        pileX = viewWidth * (narrow ? .125 : .101);
+        deck.position.set(-pileX, .084, cardDepth);
+        deck.scale.set(cardWidth, 1, cardLength);
+        discard.scale.set(cardWidth, 1, cardLength);
+        for (const [mesh, x, angle] of [[underDeck, -pileX, .072], [underDiscard, pileX, -.105]]) {
+            mesh.scale.set(cardWidth * 1.36, cardLength * 1.25, 1);
+            mesh.position.set(x + .04, .075, cardDepth + .06);
+            mesh.rotation.z = angle;
+        }
+        positionTargets();
         requestRender();
     }
 
-    const sizeObserver = new ResizeObserver(resize);
-    sizeObserver.observe(host);
-    let lastCard;
-    const lost = event => {
-        event.preventDefault();
-        dispose();
-        onLost();
-    };
-    renderer.domElement.addEventListener('webglcontextlost', lost);
+    const resizeObserver = new ResizeObserver(resize);
+    resizeObserver.observe(host);
     resize();
-
-    function dispose() {
+    renderer.domElement.addEventListener('webglcontextlost', event => {
+        event.preventDefault();
         disposed = true;
-        sizeObserver.disconnect();
+        resizeObserver.disconnect();
         cancelAnimationFrame(frame);
-        renderer.domElement.removeEventListener('webglcontextlost', lost);
-        const resources = new Set();
+        const resources = new Set(faces.values());
         scene.traverse(item => {
             if (!item.isMesh) return;
             resources.add(item.geometry);
             resources.add(item.material);
             if (item.material.map) resources.add(item.material.map);
         });
-        for (const face of faceMaterials.values()) {
-            resources.add(face);
-            resources.add(face.map);
-        }
-        resources.forEach(resource => resource.dispose());
+        resources.forEach(item => item.dispose());
         renderer.dispose();
-        renderer.forceContextLoss();
         renderer.domElement.remove();
-    }
+        onLost();
+    }, { once: true });
 
     return {
         show(active) {
@@ -270,34 +299,15 @@ function createScene(host, { hero = false, onLost = () => {}, onPiles = () => {}
             if (active) resize();
         },
         update({ topCard, deckSize }) {
-            drawCards.forEach((card, i) => {
-                card.group.visible = i < Math.max(1, Math.min(5, deckSize));
-            });
-            const hasCard = cardData(topCard) !== null;
-            discard.group.visible = hasCard;
-            if (hasCard && lastCard !== topCard) {
-                discard.faceMesh.material = faceFor(topCard);
-                if (lastCard != null && visible && !reducedMotion.matches) animationStart = performance.now();
+            layers.forEach((card, i) => { card.visible = i < Math.max(1, Math.ceil(deckSize / 4)); });
+            discard.visible = underDiscard.visible = cardData(topCard) !== null;
+            if (discard.visible && lastCard !== topCard) {
+                if (lastCard != null && visible && !motion.matches) startedAt = performance.now();
                 lastCard = topCard;
+                loadCard(topCard, face);
             }
+            positionTargets();
             requestRender();
         },
     };
-}
-
-export function mountHero(host) {
-    const wrapper = host.parentElement;
-    try {
-        createScene(host, {
-            hero: true,
-            onLost: () => delete wrapper.dataset.rendered,
-        });
-        wrapper.dataset.rendered = '';
-    } catch {
-        // The CSS table remains visible when WebGL is unavailable.
-    }
-}
-
-export function mountTable(host, options) {
-    return createScene(host, options);
 }

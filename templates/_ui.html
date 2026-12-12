@@ -1,0 +1,115 @@
+{% macro icon(name, cls='') -%}
+<svg class="icon {{ cls }}" aria-hidden="true" focusable="false"><use href="#i-{{ name }}"/></svg>
+{%- endmacro %}
+
+{% macro styles(room=false) %}
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#085944">
+    <link rel="icon" href="{{ url_for('static', filename='art/jester.svg') }}" type="image/svg+xml">
+    <link rel="preload" href="{{ url_for('static', filename='fonts/nunito.woff2') }}" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="{{ url_for('static', filename='fonts/pesten-display.woff2') }}" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v=4) }}">
+    {% if room %}<link rel="stylesheet" href="{{ url_for('static', filename='css/game.css', v=4) }}">{% endif %}
+{% endmacro %}
+
+{% macro audio() %}
+    <button id="sound-toggle" type="button" class="glass icon-btn audio-control" aria-label="Sound effects" title="Mute sound effects" aria-pressed="true">
+        {{ icon('sound','on') }}{{ icon('mute','off') }}
+    </button>
+    <button id="music-toggle" type="button" class="glass icon-btn audio-control" aria-label="Background music" title="Enable background music" aria-pressed="false">
+        {{ icon('music','on') }}{{ icon('silent','off') }}
+    </button>
+{% endmacro %}
+
+{% macro ruleButton() %}
+    <button class="glass help-btn" type="button" data-open="rules" aria-haspopup="dialog" aria-label="How to play" title="How to play">{{ icon('book') }}<span>How to play</span></button>
+{% endmacro %}
+
+{% macro close(label='Close') -%}
+    <button type="button" class="icon-btn close-btn" aria-label="{{ label }}" data-close>{{ icon('close') }}</button>
+{%- endmacro %}
+
+{% macro nickname(id, required=false) %}
+    <label class="sr-only" for="{{ id }}">Your name</label>
+    <div class="field nickname">
+        {{ icon('user') }}
+        <input id="{{ id }}" name="player_name" maxlength="20" minlength="2" autocomplete="nickname" autocapitalize="words" placeholder="Your name" {% if required %}required{% endif %}>
+        <button class="roll-name icon-btn" type="button" title="Pick a random name" aria-label="Pick a random name">{{ icon('die') }}</button>
+    </div>
+{% endmacro %}
+
+{% macro decor() %}
+    <div class="corner-cards" aria-hidden="true">
+        <div class="scattered left-stack">
+            <img class="prop" src="{{ url_for('static', filename='art/back.svg') }}" alt="">
+            <span class="prop playing-card" data-face="11"></span>
+        </div>
+        <div class="scattered right-stack">
+            <span class="prop playing-card" data-face="24"></span>
+            <img class="prop" src="{{ url_for('static', filename='art/back.svg') }}" alt="">
+        </div>
+    </div>
+{% endmacro %}
+
+{% macro crest() %}
+    <div class="crest" aria-hidden="true">
+        <svg class="burst" viewBox="0 0 640 370">
+            <defs>
+                <path id="glint" d="M0 -21Q3 -3 16 0Q3 3 0 21Q-3 3 -16 0Q-3 -3 0 -21Z"/>
+                <path id="sunray" d="M0 0C-2 0 -2 -1 -3 -4L-6 -42Q-7 -50 0 -50Q6 -50 6 -42L3 -4Q2 0 0 0Z"/>
+            </defs>
+            <g fill="#ffc94e">
+                <use href="#glint" transform="translate(95 86) rotate(-13) scale(1.14)"/>
+                <use href="#glint" transform="translate(181 28) rotate(12) scale(.52)"/>
+                <use href="#glint" transform="translate(538 46) rotate(9) scale(.98)"/>
+                <use href="#glint" transform="translate(578 134) rotate(12) scale(.62)"/>
+                <use href="#sunray" transform="translate(118 203) rotate(-77) scale(.9)"/>
+                <use href="#sunray" transform="translate(124 188) rotate(-53) scale(.68)"/>
+                <use href="#sunray" transform="translate(125 217) rotate(-97) scale(.55)"/>
+                <use href="#sunray" transform="translate(514 188) rotate(54) scale(.74)"/>
+                <use href="#sunray" transform="translate(520 203) rotate(76)"/>
+                <use href="#sunray" transform="translate(513 218) rotate(98) scale(.52)"/>
+            </g>
+            <g fill="#ffeec0">
+                <use href="#glint" transform="translate(59 125) scale(.44)"/>
+                <use href="#glint" transform="translate(467 24) rotate(-15) scale(.55)"/>
+                <circle cx="144" cy="61" r="4"/><circle cx="569" cy="85" r="4"/>
+            </g>
+        </svg>
+        <div class="fan-card fan-left">
+            <span class="rank">A{{ icon('spade') }}</span>
+            {{ icon('spade', 'fan-pip') }}
+        </div>
+        <div class="fan-card fan-right">
+            <span class="rank">7{{ icon('heart') }}</span>
+            <div class="fan-hearts">{% for i in range(7) %}{{ icon('heart') }}{% endfor %}</div>
+        </div>
+        <div class="fan-card fan-center">
+            {{ icon('diamond', 'joker-pip') }}{{ icon('diamond', 'joker-pip') }}
+            <img src="{{ url_for('static', filename='art/jester.svg') }}" alt="" fetchpriority="high" draggable="false">
+        </div>
+        <img class="wordmark" alt="" src="{{ url_for('static', filename='art/pesten.svg') }}" fetchpriority="high" draggable="false">
+    </div>
+{% endmacro %}
+
+{% macro rules() %}
+    <dialog id="rules" class="paper rules" aria-labelledby="rules-title">
+        {{ close('Close rules') }}
+        <h2 id="rules-title">How to play</h2>
+        <p>Everyone gets seven cards. <strong>Empty your hand first to win.</strong> Match the top card’s suit or rank, or play a Jack or Joker.</p>
+        <p>To draw instead, tap the deck. If the new card is playable, you can play any matching card or pass. Otherwise your turn ends.</p>
+        <h3>Special cards</h3>
+        <dl class="rule-cards">
+            {% for face, rank, effect in [(1,'Two','Next player draws two.'), (30,'Seven','Play again.'), (19,'Eight','Skip the next player.'), (36,'Ace','Reverse direction.'), (50,'Jack','Choose the next suit.'), (49,'Joker','Next player draws five and picks the suit.')] %}
+            <div>
+                <dt><span class="playing-card" data-face="{{ face }}" aria-hidden="true"></span>{{ rank }}</dt>
+                <dd>{{ effect }}</dd>
+            </div>
+            {% endfor %}
+        </dl>
+        <p><strong>Stacking penalties</strong> &nbsp;You can answer a Two with another Two or a Joker with another Joker. The next player takes the combined penalty or stacks again.</p>
+        <p>You can finish on any legal card. Its special effect won’t apply. At larger tables, you can stay and watch the others finish.</p>
+        <button type="button" class="btn primary" data-close>Got it {{ icon('check') }}</button>
+    </dialog>
+{% endmacro %}

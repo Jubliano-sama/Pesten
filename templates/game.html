@@ -1,147 +1,156 @@
+{% import '_ui.html' as ui %}
 <!doctype html>
 <html lang="en">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#111715">
-    <link rel="icon" href="{{ url_for('static', filename='favicon.png') }}" type="image/png">
+    {{ ui.styles(room=true) }}
     <title>Pesten · Room {{ room_code }}</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v=2) }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/game.css', v=3) }}">
 </head>
-<body class="room-page">
+<body class="room-page felt">
+    {% include '_icons.html' %}
+    {{ ui.decor() }}
     <div class="room-shell">
         <header class="site-header room-header">
-            <a class="brand" href="/" aria-label="Pesten home"><span class="brand-mark" aria-hidden="true">♠</span>Pesten<span class="brand-dot">.</span></a>
-            <span class="room-tag">ROOM <strong id="room-code">{{ room_code }}</strong></span>
+            <a class="brand" id="home-link" href="/" aria-label="Pesten home">
+                <img src="{{ url_for('static', filename='art/pesten.svg') }}" width="145" height="44" alt="Pesten">
+            </a>
+            <button type="button" class="code-chip" data-copy="code" title="Copy room code">
+                <span>Room</span> <strong id="room-code">{{ room_code }}</strong> {{ ui.icon('copy') }}
+            </button>
             <div class="header-actions">
-                <div id="view-controls" class="segments view-controls" role="group" aria-label="Table view" hidden>
-                    <button type="button" data-view="3d" aria-pressed="false">3D</button>
-                    <button type="button" data-view="2d" aria-pressed="true">2D</button>
+                <div id="view-controls" class="segments" role="group" aria-label="Table view" hidden>
+                    <button type="button" data-view="2d" aria-pressed="true" title="Flat table">2D</button>
+                    <button type="button" data-view="3d" aria-pressed="false" title="3D table">3D</button>
                 </div>
-                <button id="sound-toggle" class="btn btn-quiet audio-control" type="button" aria-pressed="true">
-                    <span class="audio-control-icon" aria-hidden="true">◖</span><span class="audio-control-label">Sound on</span>
-                </button>
-                <button id="music-toggle" class="btn btn-quiet audio-control" type="button" aria-pressed="false">
-                    <span class="audio-control-icon" aria-hidden="true">♪</span><span class="audio-control-label">Music off</span>
-                </button>
-                <button id="leave-game" class="btn btn-quiet leave-button" type="button">Leave <span aria-hidden="true">↗</span></button>
+                <button class="glass icon-btn" type="button" id="table-info" aria-haspopup="dialog" data-open="table-details" aria-label="Players and activity" title="Players and activity" hidden>{{ ui.icon('history') }}</button>
+                <button class="glass icon-btn" type="button" id="more-actions" aria-label="Room menu" aria-controls="room-tools" aria-expanded="false">{{ ui.icon('more') }}</button>
+                <div class="room-tools" id="room-tools">
+                    {{ ui.ruleButton() }}
+                    {{ ui.audio() }}
+                    <button type="button" class="glass leave-btn" id="leave-game">{{ ui.icon('leave') }} Leave</button>
+                </div>
             </div>
         </header>
 
-        <main>
-            <section id="room-entry" class="room-entry panel">
-                <p class="eyebrow">ROOM {{ room_code }}</p>
-                <h1>Join the table</h1>
+        <main class="room-main">
+            <section id="room-entry" class="room-entry" aria-labelledby="entry-heading">
+                <img class="entry-mascot" src="{{ url_for('static', filename='art/jester.svg') }}" alt="">
+                <h1 id="entry-heading">Join the table</h1>
                 <p id="entry-status" role="status">Connecting to the room…</p>
-                <form id="name-form" hidden>
-                    <label for="guest-name">Your name</label>
-                    <input id="guest-name" required minlength="2" maxlength="20" autocomplete="nickname" placeholder="Enter your name">
-                    <button class="btn btn-primary" type="submit">Join room <span aria-hidden="true">→</span></button>
+                <form id="name-form" hidden novalidate>
+                    {{ ui.nickname('guest-name', true) }}
+                    <button class="btn primary" type="submit">{{ ui.icon('join') }} Join room</button>
                 </form>
-                <a class="nav-link" href="/">Back to Pesten</a>
+                <a class="back-link" href="/">{{ ui.icon('back') }} Back to the menu</a>
             </section>
 
-            <section id="lobby-section" class="lobby-layout" aria-labelledby="lobby-title" hidden>
-                <div class="lobby-copy">
-                    <p class="eyebrow"><span class="status-dot"></span> GAME LOBBY</p>
-                    <h1 id="lobby-title">Take a seat<em>.</em></h1>
-                    <p>Share an invite to bring friends to the table, or add a computer player to get started.</p>
-                    <button id="copy-invite" class="btn btn-secondary" type="button">Copy invite link <span aria-hidden="true">↗</span></button>
-                    <a class="nav-link lobby-rules" href="/#rules" target="_blank" rel="noopener">How to play ↗</a>
+            <section id="lobby-section" class="lobby" aria-labelledby="lobby-title" hidden>
+                <h1 id="lobby-title">Room lobby</h1>
+                <div class="lobby-invite">
+                    <button type="button" class="code-ticket" data-copy="code" title="Copy room code">
+                        <span class="overline">Room code</span>
+                        <span class="code-text">{{ room_code }} {{ ui.icon('copy') }}</span>
+                    </button>
+                    <button id="copy-invite" class="btn secondary" type="button" data-copy="link">{{ ui.icon('link') }} Copy invite link</button>
                 </div>
-                <section class="panel lobby-panel" aria-labelledby="lobby-players-title">
+                <div class="lobby-players paper">
                     <div class="panel-heading">
-                        <h2 id="lobby-players-title">At the table</h2>
-                        <span id="lobby-count" class="count"></span>
+                        <h2>Players <span id="lobby-count" class="count"></span></h2>
+                        <button id="add-ai-btn" class="add-player" type="button" disabled>{{ ui.icon('bot') }} Add AI player {{ ui.icon('add') }}</button>
                     </div>
-                    <ul class="seats lobby-seats" id="players-list"></ul>
-                    <div class="lobby-controls">
-                        <button id="add-ai-btn" class="btn btn-secondary" type="button" disabled>Add AI player</button>
-                        <button id="start-game-btn" class="btn btn-primary" type="button" disabled>Start game <span aria-hidden="true">→</span></button>
-                    </div>
+                    <ul class="seats" id="players-list" aria-label="Players in this room"></ul>
                     <p id="lobby-hint" class="form-message" role="status"></p>
-                </section>
+                    <button id="start-game-btn" class="btn primary" type="button" disabled>Start game {{ ui.icon('next') }}</button>
+                </div>
             </section>
 
-            <section id="game-section" class="game-layout" hidden>
-                <div class="play-area">
-                    <div class="round-heading">
-                        <div>
-                            <p class="eyebrow"><span class="status-dot"></span> AT THE TABLE</p>
-                            <h1 id="current-turn" aria-live="polite">Your table</h1>
-                        </div>
-                        <div class="round-meta">
-                            <span id="turn-timer" class="table-chip timer-chip" hidden></span>
-                            <span id="direction-badge" class="table-chip"><span id="game-direction" aria-hidden="true">↻</span><span id="direction-label">Clockwise</span></span>
-                        </div>
+            <section id="game-section" class="game-layout" hidden aria-labelledby="current-turn">
+                <div class="round-heading">
+                    <div class="turn-line">
+                        <h1 id="current-turn" aria-live="polite">Your table</h1>
+                        <span id="turn-timer" class="timer-chip" hidden>{{ ui.icon('clock') }} <span id="time-left"></span></span>
                     </div>
-                    <section class="game-table" id="round-table" data-view="2d" aria-label="Table and card counts">
-                        <div class="table-topline">
-                            <span class="table-chip" id="active-suit">Active suit</span>
-                            <span class="table-chip penalty-chip" id="penalty-info" hidden></span>
-                        </div>
-                        <ul id="opponent-seats" class="table-seats" aria-label="Other players' card counts"></ul>
-                        <div class="table-field">
-                            <div class="flat-felt" aria-hidden="true"></div>
-                            <div id="table-scene" class="table-scene" aria-hidden="true"></div>
-                            <div class="pile pile-draw">
-                                <button class="pile-target card-back" id="draw-pile" type="button" disabled>
-                                    <span class="card-back-center" aria-hidden="true">♠</span>
-                                </button>
-                                <span class="pile-label" id="draw-pile-count">Draw pile</span>
-                            </div>
-                            <div class="pile pile-discard">
-                                <div class="pile-target playing-card" id="top-card" role="img" aria-label="Top discard"></div>
-                                <span class="pile-label" id="discard-label">Discard</span>
-                            </div>
-                        </div>
-                        <div id="your-seat" class="your-seat"></div>
-                        <div id="draw-animations" class="draw-animations" aria-hidden="true"></div>
-                    </section>
-                    <div class="hand-area panel">
-                        <div class="hand-heading">
-                            <div>
-                                <h2>Your hand <span id="hand-count" class="count"></span></h2>
-                                <p id="hand-hint" class="hand-hint"></p>
-                            </div>
-                            <button id="pass-btn" class="btn btn-primary draw-action" type="button" disabled>Draw card</button>
-                        </div>
-                        <div id="player-hand" class="player-hand" role="group" aria-label="Your cards"></div>
-                    </div>
+                    <p id="latest-move" class="latest-move"></p>
                 </div>
-                <aside class="table-sidebar" aria-label="Players and activity">
-                    <section class="panel seats-panel">
-                        <div class="panel-heading"><h2>Players</h2><span id="seat-count" class="count"></span></div>
-                        <ul id="player-queue" class="seats"></ul>
-                    </section>
-                    <section class="panel log-panel">
-                        <div class="panel-heading"><h2>Table activity</h2></div>
-                        <ol class="log-content" id="log-content" aria-label="Recent moves"></ol>
-                    </section>
-                </aside>
+                <section class="game-table" id="round-table" data-view="2d" aria-label="Table and card counts">
+                    <ul id="opponent-seats" class="table-seats" aria-label="Other players' card counts"></ul>
+                    <div class="table-field">
+                        <div class="flat-felt" aria-hidden="true"></div>
+                        <div id="table-scene" class="table-scene" aria-hidden="true"></div>
+                        <div class="pile pile-draw">
+                            <button class="pile-target card-back" id="draw-pile" type="button" aria-label="Draw card" disabled></button>
+                            <span class="pile-label" id="draw-pile-count">Draw pile</span>
+                        </div>
+                        <div class="pile pile-discard">
+                            <div class="pile-target playing-card" id="top-card" role="img" aria-label="Top discard"></div>
+                            <span class="pile-label" id="discard-label">Discard</span>
+                        </div>
+                        <div class="table-meta suit-meta">
+                            <span class="meta-label">Active suit</span>
+                            <span id="active-suit"></span>
+                        </div>
+                        <div class="table-meta direction-meta" id="direction-badge">
+                            <span class="meta-label">Direction</span>
+                            <span id="game-direction" aria-hidden="true">↻</span>
+                            <span class="sr-only" id="direction-label">Clockwise</span>
+                        </div>
+                        <span class="penalty-chip" id="penalty-info" hidden></span>
+                    </div>
+                    <div id="your-seat" class="your-seat"></div>
+                    <div id="draw-animations" class="draw-animations" aria-hidden="true"></div>
+                </section>
+                <section class="hand-area" aria-label="Your hand">
+                    <div class="hand-heading">
+                        <button id="sort-hand" class="glass" type="button" aria-label="Sort hand by suit" title="Sort hand by suit" aria-pressed="false">{{ ui.icon('sort') }}<span>Sort</span></button>
+                        <p id="hand-hint" class="hand-hint" aria-live="polite"></p>
+                        <button id="pass-btn" class="btn primary draw-action" type="button" disabled>{{ ui.icon('cards') }} <span id="draw-label">Draw card</span></button>
+                        <button class="btn primary" id="round-result" type="button" data-open="win-modal" hidden>{{ ui.icon('trophy') }} Results</button>
+                    </div>
+                    <div id="player-hand" class="player-hand" role="group" aria-label="Your cards"></div>
+                </section>
             </section>
         </main>
     </div>
 
-    <dialog id="sort-modal" class="game-dialog" aria-labelledby="suit-heading">
-        <h2 id="suit-heading">Choose the next suit</h2>
-        <div class="sort-options">
-            <button class="sort-btn red" type="button" data-sort="harten"><span aria-hidden="true">♥</span>Hearts</button>
-            <button class="sort-btn red" type="button" data-sort="ruiten"><span aria-hidden="true">♦</span>Diamonds</button>
-            <button class="sort-btn" type="button" data-sort="schoppen"><span aria-hidden="true">♠</span>Spades</button>
-            <button class="sort-btn" type="button" data-sort="klaveren"><span aria-hidden="true">♣</span>Clubs</button>
-        </div>
+    {{ ui.rules() }}
+    <dialog id="table-details" class="paper table-details" aria-labelledby="details-title">
+        {{ ui.close('Close table details') }}
+        <h2 id="details-title">Table details</h2>
+        <button type="button" class="copy-detail" data-copy="code">Room {{ room_code }} {{ ui.icon('copy') }}</button>
+        <h3>Players <span id="seat-count" class="count"></span></h3>
+        <ul id="player-queue" class="seats" aria-label="Players"></ul>
+        <h3>Table activity</h3>
+        <ol class="log-content" id="log-content" aria-label="Recent moves"></ol>
     </dialog>
-    <dialog id="win-modal" class="game-dialog" aria-labelledby="win-player-name">
-        <span class="dialog-suit" aria-hidden="true">♠</span>
+    <dialog id="sort-modal" class="paper game-dialog" aria-labelledby="suit-heading">
+        <h2 id="suit-heading">Choose the next suit</h2>
+        <p>Cards in your hand by suit <span id="suit-time"></span></p>
+        <div class="sort-options">
+            {% for sort, name, symbol in [('harten','Hearts','heart'), ('ruiten','Diamonds','diamond'), ('schoppen','Spades','spade'), ('klaveren','Clubs','club')] %}
+            <button class="sort-btn {{ symbol }}" type="button" data-sort="{{ sort }}">{{ ui.icon(symbol) }}{{ name }}<span class="suit-total"></span></button>
+            {% endfor %}
+        </div>
+        <button type="button" class="link-button" data-quit>Leave game</button>
+    </dialog>
+    <dialog id="win-modal" class="paper game-dialog" aria-labelledby="win-player-name">
+        {{ ui.close('Back to table') }}
+        <img class="result-art" src="{{ url_for('static', filename='art/king.svg') }}" width="110" height="126" alt="">
         <h2 id="win-player-name"></h2>
         <p id="win-message"></p>
-        <form method="dialog"><button class="btn btn-primary" type="submit">Back to table</button></form>
+        <button class="btn primary" id="new-game" type="button" hidden>{{ ui.icon('replay') }} <span>Play again</span></button>
+        <button class="btn primary" id="watch-game" type="button" data-close>Watch the game {{ ui.icon('next') }}</button>
+        <button type="button" class="link-button" id="result-exit">Back to menu</button>
+    </dialog>
+    <dialog id="leave-modal" class="paper game-dialog" aria-labelledby="leave-title">
+        <h2 id="leave-title">Leave the table?</h2>
+        <p>You’ll give up your seat in this game.</p>
+        <div class="confirm-actions">
+            <button type="button" class="btn secondary" data-close>Stay</button>
+            <button type="button" class="btn danger" id="confirm-leave">Leave game</button>
+        </div>
     </dialog>
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
     <script src="{{ url_for('static', filename='vendor/socket.io-4.8.4.min.js') }}"></script>
-    <script type="module" src="{{ url_for('static', filename='js/game.js', v=3) }}"></script>
+    <script type="module" src="{{ url_for('static', filename='js/game.js', v=4) }}"></script>
 </body>
 </html>

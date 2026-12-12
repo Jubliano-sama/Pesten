@@ -1,75 +1,61 @@
+{% import '_ui.html' as ui %}
 <!doctype html>
 <html lang="en">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#111715">
-    <link rel="icon" href="{{ url_for('static', filename='favicon.png') }}" type="image/png">
-    <title>Pesten · Dutch card game</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v=2) }}">
+    {{ ui.styles() }}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/story.css', v=4) }}">
+    <title>Pesten · The Dutch card game</title>
+    <meta name="description" content="Play Pesten online. Challenge the computer or invite your friends to a private room. Be the first to empty your hand.">
 </head>
-<body class="home">
+<body class="home felt" id="menu">
+    {% include '_icons.html' %}
+    {{ ui.decor() }}
     <header class="site-header">
-        <a class="brand" href="/" aria-label="Pesten home"><span class="brand-mark" aria-hidden="true">♠</span>Pesten<span class="brand-dot">.</span></a>
-        <a class="nav-link" href="#rules">How to play <span aria-hidden="true">↘</span></a>
+        {{ ui.ruleButton() }}
+        <a href="#menu" class="glass story-back">{{ ui.icon('back') }} Back to game</a>
+        <div class="header-actions">{{ ui.audio() }}</div>
     </header>
-
-    <main class="home-main">
-        <section class="welcome" aria-labelledby="welcome-title">
-            <div class="welcome-copy">
-                <p class="eyebrow"><span class="status-dot"></span> THE DUTCH CARD GAME</p>
-                <h1 id="welcome-title">The table<br> is <em>yours.</em></h1>
-                <p class="intro">Deal in your friends or take on the computer. Try to empty your hand first.</p>
-
-                <div class="entry-panel">
-                    <div class="segments entry-tabs" role="group" aria-label="Room action">
-                        <button type="button" data-mode="create" aria-pressed="true">Create a room</button>
-                        <button type="button" data-mode="join" aria-pressed="false">Join a room</button>
-                    </div>
-                    <form id="room-form">
-                        <label for="player-name">Your name</label>
-                        <input id="player-name" name="player_name" required maxlength="20" minlength="2" autocomplete="nickname" placeholder="Enter your name">
-                        <div id="code-field" class="code-field" hidden>
-                            <label for="room-code">Room code</label>
-                            <input id="room-code" name="room_code" maxlength="6" pattern="[A-Za-z0-9]{6}" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="Six-character code">
-                        </div>
-                        <p id="entry-error" class="form-message" role="alert" hidden></p>
-                        <button id="enter-room" type="submit" class="btn btn-primary">Create room <span aria-hidden="true">→</span></button>
-                    </form>
+    <main>
+    <section class="home-main" aria-label="Start a game">
+        <h1 class="sr-only">Pesten</h1>
+        {{ ui.crest() }}
+        <p class="subtitle">The Dutch card game</p>
+        <form id="room-form" class="start-menu" novalidate>
+            <div class="menu-note" id="seat-notice" hidden>
+                <span id="notice-text" role="status"></span>
+                <button type="button" class="icon-btn" id="dismiss-notice" aria-label="Dismiss message">{{ ui.icon('close') }}</button>
+            </div>
+            {{ ui.nickname('player-name') }}
+            <div id="code-field" hidden>
+                <label for="room-code" class="sr-only">Room code</label>
+                <div class="field">
+                    {{ ui.icon('join') }}
+                    <input id="room-code" name="room_code" maxlength="6" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="Room code" pattern="[A-Za-z0-9]{6}">
                 </div>
             </div>
-
-            <div class="hero-visual" aria-hidden="true">
-                <div id="hero-scene" class="hero-scene"></div>
-                <div class="hero-fallback">
-                    <div class="hero-felt"></div>
-                    <div class="hero-cards">
-                        <div class="playing-card hero-card"><span class="card-corner">7 ♣</span><span class="card-pip">♣</span></div>
-                        <div class="playing-card hero-card red"><span class="card-corner">Q ♥</span><span class="card-pip">♥</span></div>
-                        <div class="playing-card hero-card"><span class="card-corner">A ♠</span><span class="card-pip">♠</span></div>
-                    </div>
+            <p id="entry-error" role="alert" class="form-message" hidden></p>
+            <div id="main-actions">
+                <button id="quick-play" class="btn primary quick-play" type="submit" data-mode="solo">
+                    {{ ui.icon('bot') }} Play vs AI
+                </button>
+                <div class="room-actions">
+                    <button class="btn secondary" type="submit" data-mode="create" id="create-room">{{ ui.icon('add') }} Create room</button>
+                    <button class="btn secondary" type="button" data-mode="join" id="join-room">{{ ui.icon('join') }} Join room</button>
                 </div>
-                <div class="suit-strip"><span>♠</span><span>♥</span><span>♣</span><span>♦</span></div>
             </div>
-        </section>
-
-        <section class="rules" id="rules" aria-labelledby="rules-title">
-            <div class="rules-intro">
-                <h2 id="rules-title">How to play</h2>
-                <p>Start with seven cards. On your turn, match the suit or rank, or play a Jack or Joker. If you draw a playable card, you can play a compatible card or pass.</p>
+            <div id="join-actions" hidden>
+                <button class="btn secondary back-btn" type="button" id="cancel-join" title="Back to menu" aria-label="Back to menu">{{ ui.icon('back') }}</button>
+                <button class="btn primary" type="submit" id="enter-room">{{ ui.icon('join') }} Join room</button>
             </div>
-            <dl class="rule-cards">
-                <div><dt>2</dt><dd>Next player draws two.</dd></div>
-                <div><dt>7</dt><dd>Play again.</dd></div>
-                <div><dt>8</dt><dd>Skip the next player.</dd></div>
-                <div><dt>A</dt><dd>Reverse play.</dd></div>
-                <div><dt>J</dt><dd>Choose the next suit.</dd></div>
-                <div><dt>★</dt><dd>Next player draws five and chooses the suit.</dd></div>
-            </dl>
-            <p class="rules-note">Stack penalties by playing the same rank. Any legal card can be your last card. In a game with three or more players, you can watch after going out.</p>
-        </section>
+            <div id="busy" role="status" hidden><span class="spinner"></span><span id="busy-label">Connecting…</span></div>
+            <noscript>Enable JavaScript to play Pesten.</noscript>
+        </form>
+        <a href="#ai" id="story-link" class="story-link">How this AI was created {{ ui.icon('next') }}</a>
+    </section>
+    {% include '_story.html' %}
     </main>
+    {{ ui.rules() }}
     <script src="{{ url_for('static', filename='vendor/socket.io-4.8.4.min.js') }}"></script>
-    <script type="module" src="{{ url_for('static', filename='js/index.js', v=2) }}"></script>
+    <script type="module" src="{{ url_for('static', filename='js/index.js', v=4) }}"></script>
 </body>
 </html>

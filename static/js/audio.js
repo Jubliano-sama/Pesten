@@ -3,6 +3,8 @@ const musicToggle = document.getElementById('music-toggle');
 let musicTimer = null;
 let audioContext = null;
 let masterGain = null;
+let musicGain = null;
+let phrase = 0;
 let soundEffectsEnabled = localStorage.getItem('pestenSoundEffects') !== 'off';
 let musicEnabled = localStorage.getItem('pestenMusic') === 'on';
 
@@ -10,18 +12,10 @@ function updateAudioControls() {
     if (soundToggle) {
         soundToggle.setAttribute('aria-pressed', String(soundEffectsEnabled));
         soundToggle.title = soundEffectsEnabled ? 'Mute sound effects' : 'Enable sound effects';
-        const label = soundToggle.querySelector('.audio-control-label');
-        if (label) label.textContent = soundEffectsEnabled ? 'Sound on' : 'Sound off';
-        const icon = soundToggle.querySelector('.audio-control-icon');
-        if (icon) icon.textContent = soundEffectsEnabled ? '◖' : '◦';
     }
     if (musicToggle) {
         musicToggle.setAttribute('aria-pressed', String(musicEnabled));
         musicToggle.title = musicEnabled ? 'Turn background music off' : 'Turn background music on';
-        const label = musicToggle.querySelector('.audio-control-label');
-        if (label) label.textContent = musicEnabled ? 'Music on' : 'Music off';
-        const icon = musicToggle.querySelector('.audio-control-icon');
-        if (icon) icon.textContent = musicEnabled ? '♫' : '♪';
     }
 }
 
@@ -39,6 +33,8 @@ function ensureAudioContext() {
         masterGain = audioContext.createGain();
         masterGain.gain.value = 0.055;
         masterGain.connect(audioContext.destination);
+        musicGain = audioContext.createGain();
+        musicGain.connect(masterGain);
         audioContext.resume().catch(() => {});
     } catch (error) {
         console.warn('Audio unavailable:', error);
@@ -48,7 +44,7 @@ function ensureAudioContext() {
     return audioContext;
 }
 
-function scheduleTone(frequency, duration, startTime, volume = 0.16, wave = 'sine') {
+function scheduleTone(frequency, duration, startTime, volume = 0.16, wave = 'sine', output = masterGain) {
     if (!audioContext || !masterGain) return;
     const oscillator = audioContext.createOscillator();
     const gain = audioContext.createGain();
@@ -58,7 +54,7 @@ function scheduleTone(frequency, duration, startTime, volume = 0.16, wave = 'sin
     gain.gain.exponentialRampToValueAtTime(Math.max(volume, 0.0002), startTime + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
     oscillator.connect(gain);
-    gain.connect(masterGain);
+    gain.connect(output);
     oscillator.start(startTime);
     oscillator.stop(startTime + duration + 0.025);
 }
@@ -98,23 +94,37 @@ export function playSoundEffect(effect) {
     }
 }
 
+// Quiet four-beat phrases. One timer schedules each bar against the audio clock.
+const chords = [
+    [146.83, 293.66, 349.23, 440.00, 523.25], [130.81, 261.63, 329.63, 392.00, 493.88],
+    [116.54, 233.08, 293.66, 349.23, 440.00], [110.00, 220.00, 277.18, 329.63, 392.00],
+    [146.83, 293.66, 349.23, 440.00, 523.25], [174.61, 261.63, 349.23, 440.00, 523.25],
+    [98.00, 246.94, 293.66, 349.23, 392.00], [110.00, 220.00, 277.18, 329.63, 440.00],
+];
+
 function scheduleMusicPhrase() {
     if (!musicEnabled || !audioContext || document.hidden) return;
-    const now = audioContext.currentTime + 0.02;
-    [196, 247, 294].forEach((frequency, index) => {
-        scheduleTone(frequency, 1.8, now + index * 0.22, 0.018, 'sine');
+    const now = audioContext.currentTime + .025;
+    const chord = chords[phrase];
+    const notes = phrase % 2 ? [0, 3, 1, 4, 2] : [0, 1, 2, 3, 4];
+    const beats = [0, .45, .9, 1.2, 1.95];
+    notes.forEach((note, i) => {
+        scheduleTone(chord[note], i ? 1.08 : 2.2, now + beats[i], i ? .021 : .035, 'sine', musicGain);
     });
+    phrase = (phrase + 1) % chords.length;
 }
 
 function startMusicLoop() {
-    if (!musicEnabled || musicTimer) return;
+    if (!musicEnabled || musicTimer || document.hidden) return;
     if (!ensureAudioContext()) return;
+    musicGain.gain.setTargetAtTime(1, audioContext.currentTime, .02);
     scheduleMusicPhrase();
     musicTimer = window.setInterval(scheduleMusicPhrase, 2400);
 }
 
 function stopMusicLoop() {
     if (musicTimer) {
+        musicGain.gain.setTargetAtTime(0, audioContext.currentTime, .015);
         window.clearInterval(musicTimer);
         musicTimer = null;
     }

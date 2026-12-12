@@ -1,102 +1,138 @@
-import { forgetSeat, rememberSeat, resumeToken } from './room-session.js';
+import { paintCard } from './cards.js?v=4';
+import { nameError, randomName } from './ui.js?v=4';
+import { openTable } from './entry.js?v=4';
 
-const form = document.getElementById('room-form');
-const nameField = document.getElementById('player-name');
-const codeField = document.getElementById('room-code');
-const codeGroup = document.getElementById('code-field');
-const submit = document.getElementById('enter-room');
-const errorMessage = document.getElementById('entry-error');
-const tabs = [...document.querySelectorAll('[data-mode]')];
-let mode = 'create';
+const $ = id => document.getElementById(id);
+const form = $('room-form');
+const nameField = $('player-name');
+const codeField = $('room-code');
+let joining = false;
 let pending = false;
-let queuedRequest = null;
 
-nameField.value = localStorage.getItem('playerName') ?? '';
+const notices = {
+    '#seat-moved': 'Your game is now open in another tab.',
+    '#seat-removed': 'You lost your seat after three timeouts.',
+};
+if (notices[location.hash]) {
+    $('notice-text').textContent = notices[location.hash];
+    $('seat-notice').hidden = false;
+    history.replaceState(null, '', location.pathname + location.search);
+}
+$('dismiss-notice').addEventListener('click', () => {
+    $('seat-notice').hidden = true;
+    nameField.focus();
+});
 
 function setError(message = '') {
-    errorMessage.textContent = message;
-    errorMessage.hidden = !message;
+    $('entry-error').textContent = message;
+    $('entry-error').hidden = !message;
 }
 
-function updateForm() {
-    const joining = mode === 'join';
-    codeGroup.hidden = !joining;
-    codeField.required = joining;
-    submit.firstChild.nodeValue = pending ? 'Connecting… ' : joining ? 'Join room ' : 'Create room ';
-    submit.disabled = pending;
-    for (const tab of tabs) {
-        tab.setAttribute('aria-pressed', String(tab.dataset.mode === mode));
-        tab.disabled = pending;
-    }
+function setJoining(value) {
+    joining = value;
+    $('code-field').hidden = !value;
+    $('main-actions').hidden = value;
+    $('join-actions').hidden = !value;
+    codeField.required = value;
+    setError();
+    if (value) codeField.focus();
+    else $('join-room').focus();
 }
 
-for (const tab of tabs) {
-    tab.addEventListener('click', () => {
-        mode = tab.dataset.mode;
-        setError();
-        updateForm();
-    });
-}
-
-const socket = window.io();
-
-function requestFailed(message) {
-    pending = false;
-    queuedRequest = null;
-    updateForm();
-    setError(message);
-}
-
-form.addEventListener('submit', event => {
+$('join-room').addEventListener('click', () => setJoining(true));
+$('cancel-join').addEventListener('click', () => setJoining(false));
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && joining && !pending && !document.querySelector('dialog[open]')) setJoining(false);
+});
+form.addEventListener('input', () => setError());
+codeField.addEventListener('input', () => {
+    const cursor = codeField.selectionStart;
+    codeField.value = codeField.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    codeField.setSelectionRange(cursor, cursor);
+});
+codeField.addEventListener('paste', event => {
+    const pasted = event.clipboardData?.getData('text')?.trim() ?? '';
+    const match = pasted.match(/(?:^|\/room\/)([a-z0-9]{6})\/?(?:[?#].*)?$/i);
+    if (!match) return;
     event.preventDefault();
-    const playerName = nameField.value.trim();
-    if (playerName.length < 2) {
-        setError('Enter a name with at least two characters.');
+    codeField.value = match[1].toUpperCase();
+    setError();
+});
+
+function busy(value) {
+    pending = value;
+    form.setAttribute('aria-busy', String(value));
+    $('busy').hidden = !value;
+    for (const element of form.elements) element.disabled = value;
+}
+
+form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (pending) return;
+    const mode = joining ? 'join' : event.submitter?.dataset.mode ?? 'solo';
+    const name = nameField.value.trim() || randomName();
+    const code = codeField.value.trim().toUpperCase();
+    const error = nameError(name);
+    if (error) {
+        setError(error);
         nameField.focus();
         return;
     }
-
-    const roomCode = codeField.value.toUpperCase();
-    pending = true;
+    if (joining && !/^[A-Z0-9]{6}$/.test(code)) {
+        setError('Enter the six letters or numbers in your room code.');
+        codeField.focus();
+        return;
+    }
     setError();
-    updateForm();
-    localStorage.setItem('playerName', playerName);
-    queuedRequest = mode === 'create' ?
-        ['create_room', { player_name: playerName }] :
-        ['join_room', {
-            room_code: roomCode,
-            player_name: playerName,
-            resume_token: resumeToken(roomCode),
-        }];
-    sendRequest();
+    $('seat-notice').hidden = true;
+    nameField.value = name;
+    localStorage.setItem('playerName', name);
+    $('busy-label').textContent = joining ? 'Joining room…' : mode === 'solo' ? 'Dealing cards…' : 'Creating room…';
+    busy(true);
+    try {
+        const url = await openTable({ name, code: joining ? code : null, solo: mode === 'solo' });
+        location.assign(url);
+    } catch (error) {
+        busy(false);
+        setError(error.message);
+    }
 });
 
-function sendRequest() {
-    if (!socket.connected || !queuedRequest) return;
-    socket.emit(...queuedRequest);
-    queuedRequest = null;
+window.addEventListener('pageshow', event => {
+    if (event.persisted) busy(false);
+});
+
+const homeTitle = document.title;
+function showStory() {
+    const active = location.hash === '#ai';
+    document.title = active ? 'How this AI was created · Pesten' : homeTitle;
+    if (!active) {
+        if (location.hash === '#menu') {
+            $('story-link').focus({ preventScroll: true });
+            window.scrollTo(0, 0);
+        }
+        return;
+    }
+    for (const card of document.querySelectorAll('[data-example]:empty')) {
+        paintCard(card, Number(card.dataset.example));
+    }
+    $('story-title').focus({ preventScroll: true });
+    window.scrollTo(0, 0);
 }
+window.addEventListener('hashchange', showStory);
+showStory();
 
-function enterRoom(data) {
-    rememberSeat(data);
-    location.assign(`/room/${encodeURIComponent(data.room_code)}`);
+// Recorded opening moves from the 3 Dec 2026 web model, replayed against the
+// example hand in tests/test_web_story.py. No player's live hand is accessed.
+for (const button of document.querySelectorAll('[data-players]')) {
+    button.addEventListener('click', () => {
+        const example = button.closest('.example');
+        const size = button.dataset.players;
+        example.dataset.size = size;
+        for (const toggle of example.querySelectorAll('[data-players]')) {
+            toggle.setAttribute('aria-pressed', String(toggle === button));
+        }
+        $('duel-choice').hidden = size !== '2';
+        $('group-choice').hidden = size !== '4';
+    });
 }
-
-socket.on('room_created', enterRoom);
-socket.on('joined_room', enterRoom);
-socket.on('error', ({ message, code }) => {
-    if (code === 'seat_expired') forgetSeat(codeField.value.toUpperCase());
-    requestFailed(message);
-});
-socket.on('connect', () => {
-    sendRequest();
-    if (!pending) setError();
-});
-socket.on('connect_error', () => requestFailed('Could not connect to Pesten. Check your connection and try again.'));
-socket.on('disconnect', () => {
-    if (pending) requestFailed('Connection lost. Please try again.');
-});
-
-import('./table3d.js?v=2')
-    .then(({ mountHero }) => mountHero(document.getElementById('hero-scene')))
-    .catch(() => {});

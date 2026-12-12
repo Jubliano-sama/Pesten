@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="420" viewBox="0 0 300 420">
+  <title>Pesten deck</title>
+  <defs>
+    <linearGradient id="paper" x2=".35" y2="1">
+      <stop stop-color="#fffdec"/><stop offset="1" stop-color="#ffeac8"/>
+    </linearGradient>
+    <linearGradient id="ink" x2=".07" y2="1">
+      <stop stop-color="#e14337"/><stop offset="1" stop-color="#aa282e"/>
+    </linearGradient>
+    <path id="spade" d="M0 -37C-6 -22 -34 -13 -34 5C-34 25 -15 30 -5 16Q-6 28 -15 34H15Q6 28 5 16C15 30 34 25 34 5C34 -13 6 -22 0 -37Z"/>
+    <path id="star" d="M0 -12Q2 -2 9 0Q2 2 0 12Q-2 2 -9 0Q-2 -2 0 -12Z"/>
+    <pattern id="weave" width="26" height="36" patternUnits="userSpaceOnUse" x="7" y="12">
+      <path d="M13 0L26 18L13 36L0 18Z" fill="none" stroke="#ffe0a6" stroke-width="1.5" opacity=".8"/>
+      <path d="M13 8L20 18L13 28L6 18Z" fill="#91212c" opacity=".8"/>
+      <use href="#star" transform="translate(13 18) scale(.5)" fill="#ffd58d"/>
+      <circle cx="0" cy="0" r="2" fill="#ffe2a9"/>
+    </pattern>
+    <g id="half">
+      <path d="M26 61Q65 59 65 26H236Q236 59 274 61" fill="none" stroke-width="3"/>
+      <use href="#star" transform="translate(42 42) scale(1.25)" stroke="none"/>
+      <use href="#star" transform="translate(258 42) scale(1.25)" stroke="none"/>
+      <path d="M70 208L150 70L230 208" stroke-width="5" fill="#c13034"/>
+      <path d="M85 208L150 91L215 208" stroke-width="2" fill="none"/>
+      <use href="#star" transform="translate(150 121)" stroke="none"/>
+      <path d="M150 140C195 140 220 170 220 210H80C80 170 105 140 150 140Z" fill="#ae232f" stroke-width="3"/>
+    </g>
+  </defs>
+  <rect x="1" y="1" width="298" height="418" rx="20" fill="url(#paper)" stroke="#dccab1" stroke-width="2"/>
+  <rect x="12" y="12" width="276" height="396" rx="11" fill="url(#ink)"/>
+  <rect x="19" y="19" width="262" height="382" rx="7" stroke-width="3" stroke="#ffe0a6" fill="none"/>
+  <rect x="26" y="26" width="248" height="368" rx="4" fill="url(#weave)"/>
+  <g stroke="#ffdfa1" fill="#ffdfa1" stroke-linejoin="round"><use href="#half"/><use href="#half" transform="rotate(180 150 210)"/></g>
+  <circle cx="150" cy="210" r="61" fill="#ffdaa0"/>
+  <circle cx="150" cy="210" r="53" fill="#b42531" stroke="#f29360" stroke-width="3"/>
+  <use href="#spade" fill="#fff5cb" transform="translate(150 209)"/>
+  <use href="#star" fill="#c43336" transform="translate(150 209)"/>
+</svg>
